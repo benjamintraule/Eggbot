@@ -1,0 +1,111 @@
+POKEMON EGG BOT - Platinum Together
+===================================
+
+Un assistant qui joue à ta place les tâches longues et répétitives de Pokémon Platinum Together :
+faire éclore des oeufs, élever jusqu'aux bons IV ou à un shiny, chasser des shiny.
+Il lit l'écran du jeu et appuie sur les touches comme toi. Aucune installation de Python n'est nécessaire.
+
+
+1. DÉMARRER EN 3 ÉTAPES
+-----------------------
+1) Décompresse le dossier EggBot où tu veux (sur ton bureau ou dans Documents, PAS dans « Program Files »).
+2) Lance le jeu Platinum Together, en fenêtre OU en plein écran sans bordure.
+   (Le plein écran « exclusif » empêche toute capture d'écran : si le bot ne voit rien, passe le jeu en fenêtre ou en plein écran sans bordure.)
+3) Double-clique sur EggBot.exe. Un petit panneau (le HUD) apparaît par-dessus le jeu. Choisis un mode, règle-le si besoin, puis lance-le.
+
+C'est tout : aucun réglage de résolution, aucune calibration à refaire.
+
+Si Windows affiche « Windows a protégé votre ordinateur » : clique sur « Informations complémentaires » puis « Exécuter quand même ».
+C'est normal pour un programme qui lit l'écran et simule des touches, sans signature d'éditeur.
+
+
+2. TOUCHES UTILES
+-----------------
+F7   pause / reprise
+F10  relance
+F12  ARRÊT D'URGENCE
+F8   afficher / masquer le panneau
+F9   ramener le panneau à sa place s'il est perdu (double-clic sur son en-tête = pareil)
+Un bouton « EggBot » dans la barre des tâches de Windows ramène aussi le panneau devant.
+
+
+3. QUELLE TAILLE / QUEL FORMAT DE FENÊTRE ?
+-------------------------------------------
+Tous. Le bot s'adapte tout seul à :
+ - n'importe quelle résolution : 1280x720, 1366x768, 1920x1080, 2560x1440, 4K...
+ - n'importe quel format de 4:3 jusqu'au 32:9 (16:9, 16:10, 21:9...), en fenêtre ou en plein écran. Une fenêtre plus étroite que 4:3 (carrée,
+   verticale) coupe le monsieur de la pension hors de l'image : le bot te le signale au démarrage, élargis alors la fenêtre ;
+ - Windows réglé à 100 %, 125 %, 150 %... ;
+ - les bandes noires (jeu en 16:9 dans un écran d'un autre format) : elles sont ignorées automatiquement ;
+ - une fenêtre que tu redimensionnes ou déplaces pendant l'utilisation.
+Tu n'as rien à régler. Pour la meilleure lecture, évite simplement une fenêtre minuscule (hauteur conseillée : 720 px ou plus).
+Garde la fenêtre du jeu entièrement visible (pas réduite, pas à moitié hors de l'écran).
+
+
+4. LES MODES
+------------
+Le panneau a quatre onglets.
+
+ÉLEVAGE
+  Éclore seulement     Fait éclore les oeufs déjà dans ton équipe.
+  Bonheur              Allers-retours seuls pour monter le bonheur.
+  Breed express        Contrôle les IV sur place, Ctrl+R (retour à la dernière sauvegarde) si la cible n'est pas atteinte ; règles réglables dans « Règles d'arrêt ».
+  Breed shiny express  Comme express, mais cherche seulement un shiny (pas d'IV).
+CHASSE
+  Chasse shiny légendaire   E, E puis étoile en combat ; sinon Ctrl+R.
+  Chasse herbes miel        I, E, E puis étoile en combat ; sinon FUITE et on recommence.
+                            -> SAUVEGARDE le jeu sur place, miel dans le sac, avant de lancer ce mode.
+TEST/OUTILS
+  Check IV             Lit les IV et le sexe des Pokémon éclos de ton équipe.
+  Tests de lecture     Un clic sur un test vérifie que le bot voit bien un écran précis (voir « Si quelque chose n'est pas reconnu »).
+  Calibrer             Enregistrement des trajets du monsieur (utile seulement si ta carte diffère de celle prévue).
+SYSTÈME
+  Options et raccourcis.
+
+Avant de lancer un mode d'élevage : place ton personnage au point de départ prévu (près de la pension),
+l'équipe visible en haut à gauche, aucun menu ouvert.
+Le bot arrête de lui-même s'il trouve ce que tu cherches (shiny, IV voulus...) et te laisse la main sur le Pokémon.
+
+
+5. CE QUE LE BOT RECONNAÎT TOUT SEUL
+------------------------------------
+ - Les oeufs qui éclosent (« Oh ? »), puis les dialogues qui suivent.
+ - Le dialogue du monsieur de la pension : « Ah, c'est toi ! » avec 1 oeuf, ou les phrases différentes quand il y a plusieurs oeufs.
+   Il lit le texte à l'écran pour savoir combien d'oeufs il y a.
+ - La page Résumé (sexe ♂/♀, étoile shiny) et la page « IV ET EV » (valeur de chaque barre, mentions « Parfait »).
+ - L'étoile shiny de l'équipe en haut à gauche et l'étoile des combats.
+ - Le nombre de places libres dans l'équipe, lu directement à l'écran.
+ - Le monsieur de la pension, où qu'il soit à l'écran : le bot le suit à la vue et corrige sa position à chaque pas, sans recalibrer.
+
+
+6. SI QUELQUE CHOSE N'EST PAS RECONNU
+-------------------------------------
+Va dans TEST/OUTILS > Lecture. Affiche d'abord l'écran concerné dans le jeu (par exemple la page « IV ET EV »), puis clique sur le test correspondant.
+Il se termine par UNE ligne de verdict dans le cadre RÉSULTAT :
+   [OK]            la lecture a marché (avec ce qui a été lu)
+   [ECHEC]         pas reconnu (avec quoi faire)
+   [A VERIFIER]    reconnu à moitié
+Chaque test enregistre aussi une image dans le dossier debug\ : cadre JAUNE = où le bot cherche, cadre VERT = ce qu'il a trouvé.
+Si tu demandes de l'aide, joins cette image et la ligne de verdict : c'est ce qui permet de trouver le problème le plus vite.
+
+Autres soucis courants :
+ - Le panneau n'apparaît pas : appuie sur F9. Sinon ouvre logs\crash.txt (l'erreur de démarrage y est écrite).
+ - « Fenêtre introuvable » : le titre de la fenêtre du jeu doit contenir « Platinum Together ».
+ - Le bot « ne voit rien » (capture noire) : le jeu est probablement en plein écran exclusif, réduit, ou caché derrière une autre fenêtre.
+ - Le jeu a un affichage très modifié (filtre de couleurs, mod graphique) : les images de référence peuvent ne plus correspondre ;
+   lance « Échelle de l'écran » devant le Centre Pokémon : « Échelle correcte » = tout est bon.
+ - Réglages avancés : crée un fichier config.json à côté de EggBot.exe, par exemple {"GAME_SPEED": 3, "HUD_SCALE": 1.25}.
+
+
+7. TES FICHIERS
+---------------
+Tout ce que le bot écrit (réglages, trajets, journaux logs\, images de diagnostic debug\) est dans le dossier du bot, à côté de EggBot.exe.
+Au premier lancement il y copie les réglages par défaut ; il n'écrase jamais tes fichiers.
+Pour repartir de zéro : ferme le bot et supprime les fichiers .json autres que config.json (ils seront recréés).
+
+
+8. BON À SAVOIR
+---------------
+ - Le bot simule des touches : garde la fenêtre du jeu visible, et ne tape pas au clavier dans une autre fenêtre pendant qu'il tourne.
+ - Pause à tout moment avec F7, arrêt immédiat avec F12.
+ - Fais une sauvegarde dans le jeu avant de lancer un mode qui utilise Ctrl+R (retour à la dernière sauvegarde).

@@ -1,0 +1,31 @@
+# Fabrique l'exe automatiquement sur GitHub (sans installer Python chez toi) :
+#   1. mets ce dossier dans un depot GitHub   2. onglet Actions > "Build EggBot" > Run workflow   3. telecharge EggBot.zip dans "Artifacts"
+name: Build EggBot
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-build.txt
+      - run: python tests/test_framing.py
+      - run: python tests/test_autoscale.py
+      - run: python tests/test_hud_and_winio.py
+      - run: python tests/test_honey.py
+      - run: python tests/test_oh_iv.py
+      - run: python tests/test_ui.py
+      - run: python tests/test_native.py
+      - run: python tests/test_reports.py
+      - run: python -m PyInstaller --noconfirm --clean EggBot.spec
+      - run: Copy-Item LISEZMOI.txt dist/EggBot/
+      - run: Compress-Archive -Path dist/EggBot -DestinationPath EggBot.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EggBot
+          path: EggBot.zip

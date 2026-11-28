@@ -1,0 +1,16 @@
+FABRIQUER L'APPLICATION (pour le développeur, à faire une seule fois)
+=====================================================================
+Option A - sur un PC Windows :
+   1. Installe Python depuis python.org (garde « tcl/tk » coché, c'est le cas par défaut).
+   2. Double-clique sur build_exe.bat. Il installe ce qu'il faut, lance les tests, fabrique l'exe (3 à 6 minutes).
+   3. Résultat : dist\EggBot\EggBot.exe et dist\EggBot.zip (c'est ce zip que tu donnes aux autres, avec LISEZMOI.txt).
+Option B - sans rien installer : mets ce dossier dans un dépôt GitHub, onglet Actions > « Build EggBot » > Run workflow,
+   puis télécharge EggBot.zip dans « Artifacts ».
+Variante « un seul fichier » : définis EGGBOT_ONEFILE=1 avant build_exe.bat.
+
+Tests (sans le jeu, sur n'importe quel système) : python tests\test_layout.py (formats de fenêtre), test_framing.py, test_iv_bars.py, test_native.py,
+test_oh_iv.py, test_party.py, test_reports.py, test_autoscale.py, test_honey.py, test_ui.py.
+(test_grass.py appelle une fonction qui n'existe plus, grasshunt.sparkle_analysis : à réécrire, il ne teste rien en l'état.)
+
+Organisation de la mise en page : eggbot/layout.py. Chaque zone de lecture est rattachée à un bord (left / center / right) ou, pour les pages
+Résumé / IV, au cadre retrouvé sur l'image. Le bord du menu de combat est appris au premier combat (ou forcé : UI_BATTLE_ANCHOR dans config.json).

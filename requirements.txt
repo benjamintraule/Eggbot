@@ -1,0 +1,9 @@
+# Dependances du bot (Windows). Seulement ce que le code utilise vraiment.
+keyboard>=0.13.5
+numpy>=1.26
+opencv-python>=4.8
+pillow>=10.0
+PyAutoGUI>=0.9.54
+PyDirectInput>=1.0.4
+PyGetWindow>=0.0.9
+pywin32>=306
