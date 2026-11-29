@@ -1,0 +1,7 @@
+{
+  "GAME_SPEED": 4,
+  "EGGS_PER_BATCH": 5,
+  "BACKGROUND_MODE": true,
+  "HATCH_CONFIRM_HITS": 2,
+  "OVERLAY_CORNER": "top-right"
+}

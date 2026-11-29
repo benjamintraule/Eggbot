@@ -249,6 +249,12 @@ def main() -> None:
     utility = any(f in sys.argv for f in UTILITY_FLAGS)
     if not utility:
         register_pause_hotkey()      # touche PAUSE_KEY (F7 par défaut) : pause / reprise
+        try:
+            from eggbot import __version__
+            log(f"EggBot {__version__}")
+            _mod("updater").check_async()      # nouvelle version sur GitHub ? (en arrière-plan, silencieux si rien / pas d'internet)
+        except Exception as _e:
+            log(f"Mise à jour : vérification impossible ({_e!r})")
     first_run = True
     menu = None
     if MENU_ENABLED and not utility:

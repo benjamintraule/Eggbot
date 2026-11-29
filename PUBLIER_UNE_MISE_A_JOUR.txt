@@ -1,0 +1,17 @@
+PUBLIER UNE MISE A JOUR (pour le developpeur)
+=============================================
+Depot : https://github.com/benjamintraule/Eggbot   (reglage UPDATE_REPO dans eggbot/config.py)
+
+A chaque nouvelle version :
+  1. Remplace les fichiers modifies dans ton dossier, puis dans GitHub Desktop : ecris un resume, "Commit to main", "Push origin".
+  2. Sur github.com/benjamintraule/Eggbot : Releases > "Create a new release" > "Choose a tag" : tape v6.4 (le numero suivant),
+     "Create new tag", puis "Publish release".
+  3. L'onglet Actions fabrique l'exe (5 a 10 minutes) et AJOUTE EggBot.zip a la Release tout seul (le numero de version est pris du tag).
+  4. Au prochain lancement, chaque bot installe propose : "Nouvelle version disponible : mettre a jour ?"
+     Oui = telechargement, fermeture, copie par-dessus (reglages et calibrations conserves), relance.
+
+Important :
+  - Le numero du tag doit etre PLUS GRAND que le precedent (v6.4 apres v6.3 ; v6.10 apres v6.9).
+  - Ne jamais mettre "build" ni "dist" sur GitHub (ils sont dans .gitignore) : l'exe est fabrique par GitHub.
+  - Pas de popup de mise a jour tant que la Release n'a pas fini d'etre fabriquee (EggBot.zip absent = page de telechargement ouverte).
+  - Desactiver la verification sur un PC : config.json -> {"UPDATE_CHECK": false}

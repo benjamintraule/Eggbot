@@ -1,0 +1,205 @@
+"""Mise à jour automatique : au démarrage, compare la version installée à la dernière « Release » GitHub (UPDATE_REPO) et propose de mettre à jour.
+
+  * exe (PyInstaller) : télécharge EggBot.zip, ferme le bot, un petit script copie les nouveaux fichiers PAR-DESSUS l'installation (sans toucher à
+    tes réglages, calibrations, trajets, journaux...) puis relance EggBot.exe ;
+  * sources / dossier non inscriptible : ouvre simplement la page de la Release dans le navigateur.
+Tout est silencieux en cas de problème (pas d'internet, pas de Release...) : le bot démarre normalement. Désactiver : UPDATE_CHECK = False (config.json)."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import urllib.request
+import webbrowser
+import zipfile
+
+from . import __version__
+from .config import DATA_DIR, FROZEN, UPDATE_CHECK, UPDATE_REPO
+from .logger import log
+
+ASSET_NAME = "EggBot.zip"
+# fichiers propres à chaque PC : jamais écrasés par une mise à jour (ils ne sont de toute façon pas dans EggBot.zip)
+USER_FILES = ("config.json", "targets.json", "live_settings.json", "iv_rules.json", "route_fetch_egg.json", "route_return.json",
+              "autoscale.json", "legend_settings.json", "calibration_meta.json", "learned.json")
+USER_DIRS = ("logs", "debug")
+TIMEOUT = 8
+
+
+def parse_version(text) -> tuple:
+    """'v6.4' / '6.4.1' / 'EggBot 6.10' -> (6, 4) / (6, 4, 1) / (6, 10). () si aucun chiffre."""
+    m = re.search(r"\d+(?:\.\d+)*", str(text or ""))
+    return tuple(int(x) for x in m.group(0).split(".")) if m else ()
+
+
+def is_newer(latest, current) -> bool:
+    a, b = parse_version(latest), parse_version(current)
+    n = max(len(a), len(b))
+    a, b = a + (0,) * (n - len(a)), b + (0,) * (n - len(b))      # 6.4 == 6.4.0
+    return bool(a) and a > b
+
+
+def _get(url: str, timeout: float = TIMEOUT):
+    req = urllib.request.Request(url, headers={"User-Agent": "EggBot-updater", "Accept": "application/vnd.github+json"})
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
+def latest_release(repo: str = None):
+    """Dernière Release publiée : dict {tag, version, notes, page, url (EggBot.zip) , size} ou None (aucune Release, pas de réseau...)."""
+    repo = repo or UPDATE_REPO
+    if not repo:
+        return None
+    try:
+        with _get(f"https://api.github.com/repos/{repo}/releases/latest") as r:
+            data = json.loads(r.read().decode("utf-8"))
+    except Exception as e:                                       # 404 = pas encore de Release ; sinon réseau coupé, limite d'API...
+        log(f"Mise à jour : lecture de la dernière version impossible ({e!r})")
+        return None
+    tag = data.get("tag_name") or ""
+    asset = next((a for a in data.get("assets", []) if a.get("name") == ASSET_NAME), None)
+    return {"tag": tag, "version": ".".join(map(str, parse_version(tag))), "notes": (data.get("body") or "").strip(),
+            "page": data.get("html_url") or f"https://github.com/{repo}/releases", "url": asset.get("browser_download_url") if asset else None,
+            "size": asset.get("size") if asset else None}
+
+
+def install_dir() -> str:
+    return os.path.dirname(os.path.abspath(sys.executable))
+
+
+def can_self_update() -> bool:
+    """Seulement l'exe, et seulement si son dossier est inscriptible (sinon : page de téléchargement)."""
+    if not FROZEN or os.name != "nt":
+        return False
+    return os.path.abspath(install_dir()) == os.path.abspath(DATA_DIR)      # DATA_DIR = dossier de l'exe quand il est inscriptible
+
+
+def _download(url: str, dest: str) -> None:
+    with _get(url, timeout=30) as r, open(dest, "wb") as f:
+        shutil.copyfileobj(r, f, 1 << 20)
+
+
+def prepare(rel: dict, work: str = None) -> str:
+    """Télécharge et décompresse EggBot.zip dans un dossier temporaire ; retourne le dossier qui contient EggBot.exe. Lève une exception si le zip est invalide."""
+    work = work or tempfile.mkdtemp(prefix="eggbot_update_")
+    zpath = os.path.join(work, ASSET_NAME)
+    _download(rel["url"], zpath)
+    return unpack(zpath, os.path.join(work, "new"))
+
+
+def unpack(zpath: str, dest: str) -> str:
+    with zipfile.ZipFile(zpath) as z:
+        bad = z.testzip()
+        if bad:
+            raise RuntimeError(f"zip corrompu ({bad})")
+        names = z.namelist()
+        if any(n.startswith("/") or ".." in n.replace("\\", "/").split("/") for n in names):
+            raise RuntimeError("zip suspect (chemins invalides)")
+        z.extractall(dest)
+    root = dest
+    entries = [e for e in os.listdir(dest)]
+    if len(entries) == 1 and os.path.isdir(os.path.join(dest, entries[0])):      # Compress-Archive range tout dans un dossier « EggBot »
+        root = os.path.join(dest, entries[0])
+    if not os.path.exists(os.path.join(root, "EggBot.exe")):
+        raise RuntimeError("EggBot.exe introuvable dans le zip")
+    return root
+
+
+def script_text(src: str, dst: str, pid: int, exe_name: str = "EggBot.exe", cleanup: str = None) -> str:
+    """Script .bat : attend la fermeture du bot, copie par-dessus l'installation (robocopy, sans /MIR : rien n'est supprimé), relance le bot."""
+    xf = " ".join(f'"{n}"' for n in USER_FILES)
+    xd = " ".join(f'"{n}"' for n in USER_DIRS)
+    return "\r\n".join([
+        "@echo off",
+        "chcp 65001 >nul",
+        f'set "LOG={dst}\\update.log"',
+        "echo Mise a jour %DATE% %TIME% > \"%LOG%\"",
+        ":wait",
+        f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul',
+        "if not errorlevel 1 (",
+        "    timeout /t 1 /nobreak >nul",
+        "    goto wait",
+        ")",
+        "timeout /t 1 /nobreak >nul",
+        f'robocopy "{src}" "{dst}" /E /R:10 /W:1 /NFL /NDL /NJH /NJS /XF {xf} /XD {xd} >> "%LOG%" 2>&1',
+        "if errorlevel 8 (",
+        "    echo ECHEC de la copie >> \"%LOG%\"",
+        "    msg %USERNAME% \"La mise a jour d'EggBot a echoue : voir update.log dans le dossier du bot.\" >nul 2>nul",
+        ")",
+        f'start "" "{dst}\\{exe_name}"',
+        *([f'rmdir /s /q "{cleanup}" >nul 2>nul'] if cleanup else []),
+        '(goto) 2>nul & del "%~f0"',
+        "",
+    ])
+
+
+def apply(root: str) -> None:
+    """Lance le script de copie puis ferme le bot (il relancera la nouvelle version)."""
+    dst = install_dir()
+    bat = os.path.join(tempfile.gettempdir(), "eggbot_apply_update.bat")
+    work = root
+    while work and os.path.basename(work) and not os.path.basename(work).startswith("eggbot_update_") and os.path.dirname(work) != work:
+        work = os.path.dirname(work)
+    cleanup = work if os.path.basename(work).startswith("eggbot_update_") else None       # dossier temporaire à effacer après la copie
+    with open(bat, "w", encoding="utf-8", newline="") as f:
+        f.write(script_text(root, dst, os.getpid(), os.path.basename(sys.executable), cleanup))
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+    subprocess.Popen(["cmd", "/c", bat], creationflags=flags, close_fds=True)
+    log("Mise à jour : script lancé, fermeture du bot")
+    os._exit(0)
+
+
+def _ask(title: str, text: str) -> bool:
+    """Boîte Windows Oui / Non (indépendante du HUD : utilisable depuis n'importe quel thread). Hors Windows : non."""
+    if os.name != "nt":
+        return False
+    import ctypes
+    MB_YESNO, MB_ICONQUESTION, MB_TOPMOST, IDYES = 0x4, 0x20, 0x40000, 6
+    return ctypes.windll.user32.MessageBoxW(0, text, title, MB_YESNO | MB_ICONQUESTION | MB_TOPMOST) == IDYES
+
+
+def _info(title: str, text: str) -> None:
+    if os.name == "nt":
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(0, text, title, 0x40 | 0x40000)
+
+
+def check_and_offer() -> None:
+    rel = latest_release()
+    if rel is None or not is_newer(rel["tag"], __version__):
+        return
+    notes = rel["notes"]
+    if len(notes) > 700:
+        notes = notes[:700].rstrip() + "..."
+    auto = can_self_update() and bool(rel["url"])
+    text = (f"Une nouvelle version d'EggBot est disponible : {rel['version']}  (installée : {__version__}).\n\n"
+            + (notes + "\n\n" if notes else "")
+            + ("Mettre à jour maintenant ? Le bot va se fermer puis se relancer tout seul.\nTes réglages et calibrations sont conservés."
+               if auto else "Ouvrir la page de téléchargement ?"))
+    if not _ask("EggBot : mise à jour", text):
+        return
+    if not auto:
+        webbrowser.open(rel["page"])
+        return
+    try:
+        root = prepare(rel)
+    except Exception as e:
+        log(f"Mise à jour : échec du téléchargement ({e!r})")
+        _info("EggBot : mise à jour", f"Le téléchargement a échoué ({e}).\nJe t'ouvre la page de téléchargement.")
+        webbrowser.open(rel["page"])
+        return
+    apply(root)
+
+
+def check_async() -> None:
+    """À appeler au démarrage : vérifie en arrière-plan (le bot démarre sans attendre)."""
+    if not UPDATE_CHECK or not UPDATE_REPO:
+        return
+
+    def run():
+        try:
+            check_and_offer()
+        except Exception as e:
+            log(f"Mise à jour : erreur inattendue ({e!r})")
+    threading.Thread(target=run, name="eggbot-update", daemon=True).start()

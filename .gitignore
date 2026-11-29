@@ -1,0 +1,14 @@
+# fabrication et fichiers propres à chaque PC : ne vont pas sur GitHub
+build/
+dist/
+.venv_build/
+__pycache__/
+*.pyc
+logs/
+debug/
+config.json
+autoscale.json
+calibration_meta.json
+calibration_debug.png
+learned.json
+update.log
