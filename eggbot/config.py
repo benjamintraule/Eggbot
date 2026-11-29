@@ -572,6 +572,11 @@ HUD_SHINY_SKIP_SLOTS = 0       # emplacements ignorés en partant de la gauche (
 HUD_SHINY_SAMPLES = 4          # nombre de captures avant de conclure « pas de shiny » (le HUD peut être masqué un instant)
 HUD_SHINY_INTERVAL = 0.25      # pause (s) entre deux captures
 # réglages fins (rarement utiles) : HUD_SHINY_STAR_REGION, HUD_SHINY_BAR_REGION, HUD_SHINY_STAR_RGB, HUD_SHINY_COLOR_TOL
+SPEED_AUTO_READ = _O.get("SPEED_AUTO_READ", True)   # True = au lancement d'un mode, le bot lit la vitesse du jeu à l'écran et règle le sélecteur x1..x4 dessus (bouton « LIRE » du HUD pour le faire à la main)
+SPEED_WATCH = _O.get("SPEED_WATCH", True)            # True = PENDANT un mode, le bot relit le badge de temps en temps : si tu changes la vitesse dans le jeu, le réglage suit (x1 au démarrage du jeu)
+SPEED_WATCH_INTERVAL = _O.get("SPEED_WATCH_INTERVAL", 4.0)   # secondes entre deux lectures (un changement est pris en compte après 2 lectures identiques : ~8 s ; ~12 s pour un retour en x1)
+# Lecture de la vitesse du jeu (badge bleu « >> 4x » sous l'équipe, eggbot/speedread.py ; test : onglet TEST/OUTILS ou --speed-now).
+# réglages fins (rarement utiles) : SPEED_READ_ZONE (gauche, haut, droite, bas en fractions ; ancre gauche), SPEED_READ_BADGE_RGB, SPEED_READ_COLOR_TOL
 
 
 # ----- Résolution de l'écran / taille de la fenêtre du jeu (eggbot/framing.py) -----
