@@ -56,6 +56,7 @@ TOOLS = {
     "t_gender": ("Sexe + shiny (1re page du résumé)", "1re page du résumé affichée : ♂ / ♀ et étoile", "read"),
     "t_shiny": ("Shiny (page Résumé)", "Page Résumé affichée : étoile shiny ou non", "read"),
     "t_hudshiny": ("Étoiles de l'équipe (HUD du jeu)", "Carte en jeu : étoiles shiny dans l'équipe (Breed shiny express)", "read"),
+    "t_speed": ("Vitesse du jeu (badge x2/x3/x4)", "Carte en jeu : lit le badge sous l'équipe (aucun badge = x1) + image debug de la zone", "read"),
     "t_star": ("Étoile shiny en combat", "Écran de COMBAT affiché : étoile + menu de combat", "read"),
     "t_oh": ("Texte « Oh ? » (éclosion)", "Boîte « Oh ? » affichée : le bot la voit-il ?", "read"),
     "t_honey": ("Séquence miel (I, E, E)", "Joue I, E, E une fois, sans fuir", "read"),

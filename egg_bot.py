@@ -21,6 +21,7 @@ Utilisation :
     python egg_bot.py --iv-now           -> teste la lecture des IV sur la page Stats actuellement affichée
     python egg_bot.py --honey-test       -> joue I, E, E une fois et dit si le combat apparaît (mode Chasse herbes miel ; ne fuit pas)
     python egg_bot.py --hud-shiny-now    -> teste la détection des étoiles shiny dans l'équipe (HUD en haut à gauche, utilisée par Breed shiny express)
+    python egg_bot.py --speed-now        -> lit la vitesse du jeu (badge bleu « >> 4x » sous l'équipe ; aucun badge = x1) et enregistre ./debug/vitesse_*.png (zone de recherche + zoom)
     python egg_bot.py --shiny-now        -> teste la détection du shiny (étoile) sur la page Résumé actuellement affichée
     (en fin de lot, le contrôle des IV est automatique : touches o, droite, E, E, droite, puis Bas entre chaque Pokémon, puis Retour x4)
     python egg_bot.py --calibrate-center door|start | --center-go door|start|pc|exit | --center-where   (navigation visuelle vers le Centre)
@@ -64,7 +65,7 @@ from eggbot.winio import (begin_run, console_hwnd, end_run, register_pause_hotke
 from eggbot import modes
 
 UTILITY_FLAGS = ("--where", "--capture-man", "--record-return", "--record", "--calibrate", "--selftest",
-                 "--iv-now", "--gender-now", "--shiny-now", "--hud-shiny-now", "--oh-now", "--honey-test", "--shunt-now", "--record-center", "--record-center-back",
+                 "--iv-now", "--gender-now", "--shiny-now", "--hud-shiny-now", "--speed-now", "--oh-now", "--honey-test", "--shunt-now", "--record-center", "--record-center-back",
                  "--calibrate-center", "--center-go", "--center-where", "--scale-check", "--scale-reset")
 
 
@@ -126,6 +127,7 @@ TOOL_FUNCS = {
     "t_gender": lambda: _mod("ivcheck").gender_now(),
     "t_shiny": lambda: _mod("shiny").check_now(),
     "t_hudshiny": lambda: _mod("hudshiny").check_now(),
+    "t_speed": lambda: _mod("speedread").check_now(),
     "t_star": lambda: _mod("shinyhunt").check_now(),
     "t_oh": lambda: __import__("eggbot.vision", fromlist=["hatch_now"]).hatch_now(),
     "t_honey": lambda: _mod("honeyhunt").test_sequence(),
@@ -197,6 +199,8 @@ def run_utility() -> None:
         _mod("shiny").check_now()
     elif "--hud-shiny-now" in sys.argv:
         _mod("hudshiny").check_now()
+    elif "--speed-now" in sys.argv:
+        _mod("speedread").check_now()
     elif "--oh-now" in sys.argv:
         __import__("eggbot.vision", fromlist=["hatch_now"]).hatch_now()
     elif "--honey-test" in sys.argv:
@@ -227,8 +231,18 @@ def run_mode(mode: str, count: int, first_run: bool) -> None:
     check_environment()
     begin_run()                      # remet Stop et Pause à zéro, autorise le bouton Pause
     try:
+        if SPEED_AUTO_READ and not modes.is_tool(mode):          # les tests/outils ne touchent jamais au réglage de vitesse
+            ui_set(action="Lecture de la vitesse du jeu...")
+            _mod("speedread").sync(lambda m: ui_set(action=m))   # le sélecteur x1..x4 se règle sur le badge du jeu (inchangé si illisible)
+        if SPEED_WATCH and not modes.is_tool(mode):              # puis il suit les changements de vitesse faits dans le jeu pendant le mode
+            _mod("speedread").start_watch()
         runner(count, first_run)
     finally:
+        if SPEED_WATCH:
+            try:
+                _mod("speedread").stop_watch()
+            except Exception:
+                pass
         end_run()                    # fin normale, arrêt ou erreur : plus aucune pause ne traîne
 
 
