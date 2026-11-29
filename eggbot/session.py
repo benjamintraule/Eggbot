@@ -831,7 +831,7 @@ def main(first_run: bool = True) -> None:
     for batch in range(1, MAX_BATCHES + 1):
         _run_batch(batch)
 
-        # Fin du lot : retour au point de départ des allers-retours (plus de passage par le Centre Pokémon)
+        # Fin du lot : retour au point de départ des allers-retours
         go_back_to_start()
         check_ivs()                                   # ouvre les résumés, lit les IV, affiche « 6 IV TROUVÉ » ou non dans le HUD
 
@@ -1142,7 +1142,7 @@ def _express_close_menus() -> None:
 
 
 def express_mode(shiny_only: bool = False) -> None:
-    """Mode « Breed express » (en boucle, SANS Centre Pokémon) : un lot complet (prise des oeufs au monsieur + allers-retours + éclosions),
+    """Mode « Breed express » (en boucle) : un lot complet (prise des oeufs au monsieur + allers-retours + éclosions),
     puis on s'arrête là où finit la dernière éclosion (pas de retour au départ), contrôle IV + shiny sur place. Si aucun Pokémon ne remplit
     la cible : Ctrl+R puis « y » -> le jeu revient à la dernière sauvegarde (faite au point de départ, avant les oeufs) : les Pokémon éclos
     disparaissent tout seuls, pas besoin de les relâcher au PC. On repart alors sur un nouveau lot. Arrêt (SANS reset) dès qu'un 6 IV,

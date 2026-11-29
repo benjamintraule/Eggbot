@@ -9,11 +9,11 @@ Dossier : egg_bot.py + eggbot/ (modules) + templates/ (tes images) à placer ens
 Le bot s'adapte tout seul à la taille de la fenêtre / de l'écran (voir eggbot/framing.py) ; vérification : python egg_bot.py --scale-check
 
 Utilisation :
-    python egg_bot.py              -> HUD au-dessus du jeu, 4 onglets : ÉLEVAGE (Éclore seulement, Bonheur, Breed 6IV, Breed express, Breed shiny express),
-                                      CHASSE (shiny légendaire, herbes miel), TEST/OUTILS (Check IV, test route du Centre, tous les tests, calibrations), SYSTÈME.
-                                      Tous les tests ci-dessous se lancent AUSSI d'un clic dans l'onglet TEST/OUTILS : plus besoin d'ouvrir une console.
+    python egg_bot.py              -> HUD « barre » au-dessus du jeu : Breed express, Breed shiny, Légendaire, Herbes miel, Achat miel, Bonheur,
+                                      vitesse du jeu, et Outils (tests, calibrations, options, thèmes).
+                                      Tous les tests ci-dessous se lancent AUSSI d'un clic dans Outils : plus besoin d'ouvrir une console.
                                       (MENU_ENABLED = False dans eggbot/config.py : lance directement Breed total.)
-    python egg_bot.py --scale-check -> vérifie que le jeu est vu à la bonne échelle (devant le Centre Pokémon) et la corrige tout seul si besoin
+    python egg_bot.py --scale-check -> vérifie que le jeu est vu à la bonne échelle (près de la pension) et la corrige tout seul si besoin
     python egg_bot.py --scale-reset -> efface la correction d'échelle mémorisée (autoscale.json) ; elle sera re-mesurée automatiquement
     python egg_bot.py --selftest   -> vérifie la capture d'écran et la réception des touches en arrière-plan
     python egg_bot.py --shunt-now        -> teste la détection de l'étoile shiny + du menu sur un écran de COMBAT (mode Chasse shiny légendaire)
@@ -24,7 +24,6 @@ Utilisation :
     python egg_bot.py --speed-now        -> lit la vitesse du jeu (badge bleu « >> 4x » sous l'équipe ; aucun badge = x1) et enregistre ./debug/vitesse_*.png (zone de recherche + zoom)
     python egg_bot.py --shiny-now        -> teste la détection du shiny (étoile) sur la page Résumé actuellement affichée
     (en fin de lot, le contrôle des IV est automatique : touches o, droite, E, E, droite, puis Bas entre chaque Pokémon, puis Retour x4)
-    python egg_bot.py --calibrate-center door|start | --center-go door|start|pc|exit | --center-where   (navigation visuelle vers le Centre)
     python egg_bot.py --where | --capture-man normal|aside | --calibrate ride|ride_aside|egg <direction> | --record | --record-return
 
 Arrêt d'urgence : F12 (ou souris dans un coin de l'écran).  Pause / Reprise : bouton du menu ou F7.  Relance : F10.
@@ -65,8 +64,7 @@ from eggbot.winio import (begin_run, console_hwnd, end_run, register_pause_hotke
 from eggbot import modes
 
 UTILITY_FLAGS = ("--where", "--capture-man", "--record-return", "--record", "--calibrate", "--selftest",
-                 "--iv-now", "--gender-now", "--shiny-now", "--hud-shiny-now", "--speed-now", "--oh-now", "--honey-test", "--shunt-now", "--record-center", "--record-center-back",
-                 "--calibrate-center", "--center-go", "--center-where", "--scale-check", "--scale-reset")
+                 "--iv-now", "--gender-now", "--shiny-now", "--hud-shiny-now", "--speed-now", "--oh-now", "--honey-test", "--shunt-now", "--scale-check", "--scale-reset")
 
 
 def _mod(name: str):

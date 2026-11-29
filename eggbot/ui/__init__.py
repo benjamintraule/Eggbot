@@ -1,12 +1,11 @@
-"""Interface : UN SEUL bloc « BREED HUB », organisé en GROUPES colorés (ÉLEVAGE · CHASSE · IV · SYSTÈME).
+"""Interface : le HUD « barre » posé sur le jeu.
 
-  - En haut, toujours visible : état, chrono, et une carte qui dépend du mode : progression + rangée des OEUFS pour l'élevage,
-    gros compteur de RENCONTRES pour les chasses (aucun oeuf), progression simple pour le reste.
-  - Onglets de groupes -> liste des modes -> clic sur un mode = page de ses RÉGLAGES (sous-onglets), modifiables pendant que le bot tourne.
-  - En bas, toujours visible : Pause / Stop / Quitter.
+  - Ligne 1 : état, titre, progression en segments, %, chrono, Pause / Stop, action en cours, Menu.
+  - Ligne 2 : les modes (Breed express, Breed shiny | Légendaire, Herbes miel | Achat miel, Bonheur) et Outils.
+  - Menu déroulant : Réglages / Résultats / Règles du mode choisi, modifiables pendant que le bot tourne. Outils : tests, options, thèmes.
 
-Fichiers :  theme.py (couleurs) · draw.py (dessin) · hub.py (données + fenêtre) · view.py (en-tête, cartes, clics) · pages.py (pages).
-La fenêtre ne prend jamais le focus du jeu. Glisse l'en-tête pour la déplacer (position mémorisée, double-clic = retour au coin d'origine).
+Fichiers :  theme.py (thèmes) · draw.py (dessin) · hub.py (données + fenêtre) · bar.py (dessin du HUD, clics) · placement.py (position).
+La fenêtre ne prend jamais le focus du jeu. Glisse la barre pour la déplacer (position mémorisée, double-clic = retour au coin d'origine).
 Compatibilité : mêmes fonctions qu'avant pour le reste du bot (ui_set, ui_eggs, ui_party, print, ModeMenu(...).choose()).
 """
 import sys

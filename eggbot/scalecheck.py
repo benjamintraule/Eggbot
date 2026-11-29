@@ -3,7 +3,7 @@
 Le bot ramène chaque capture à une taille de référence (framing.py). Ici on vérifie que ça a marché : on cherche des éléments connus du jeu (le Centre
 Pokémon, le monsieur de la pension) dans l'image à plusieurs tailles et on regarde à quelle taille ils correspondent le mieux. Au bon réglage c'est
 1.00. Si le jeu n'affiche pas ses éléments proportionnellement à la hauteur de la fenêtre (rare), le diagnostic propose FRAME_SCALE_FIX.
-Place-toi devant le Centre Pokémon (ou près du monsieur) avant de lancer.
+Place-toi près de la pension (monsieur et bâtiments visibles) avant de lancer.
 """
 import os
 
@@ -60,9 +60,9 @@ def run() -> None:
     results = analyse(gray)
     good = [r for r in results if r[2] >= 0.80]            # en dessous : fausse correspondance (l'élément n'est pas à l'écran)
     if not good:
-        print("\nAucun élément connu reconnu (Centre Pokémon, monsieur). Place-toi devant le Centre Pokémon, sans menu ouvert, et relance.")
+        print("\nAucun élément connu reconnu. Place-toi près de la pension, sans menu ouvert, et relance.")
         testreport.annotate(np.asarray(img.convert("RGB")), "scale_check", [], [], testreport.FAIL, "Aucun element connu reconnu")
-        testreport.verdict(testreport.FAIL, "Aucun élément connu reconnu : place-toi devant le Centre Pokémon, sans menu ouvert, puis relance.")
+        testreport.verdict(testreport.FAIL, "Aucun élément connu reconnu : place-toi près de la pension, sans menu ouvert, puis relance.")
         return
     for name, sc, score in results:
         print(f"  {name:26s} taille relative {sc:.2f}  (confiance {score:.2f})")

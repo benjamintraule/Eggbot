@@ -1,5 +1,5 @@
 """Données partagées du HUD (état du bot, file des modes choisis) + fenêtre tkinter.
-set() / add() sont appelables depuis n'importe quel thread. Le dessin est dans view.py / pages.py."""
+set() / add() sont appelables depuis n'importe quel thread. Le dessin est dans bar.py."""
 import json
 import os
 import queue
@@ -20,9 +20,13 @@ class Hub:
     # valeurs par défaut au niveau de la classe (position, taille, détection du jeu)
     _rel = _abs = _legacy = _scale_pref = None
     _game_found, _reset_req, _k_req, _k, _last_toggle = False, False, False, 1.0, 0.0
+    _panel, _ptab, _tsec, _sel, _theme, _theme_req = None, "set", None, None, "neon", False   # HUD « barre » : menu ouvert, onglet, thème
 
     def __init__(self, alpha, anchor_title, corner, margin, y_offset, pos, default_count):
         self.alpha, self.anchor_title, self.corner, self.margin, self.y_offset, self.pos = alpha, anchor_title, corner, margin, y_offset, pos
+        from .bar import BarView
+        self.layout = "bar"
+        self.win_w, self.W = BarView.WIDTH, BarView.PANEL_W     # largeur de la fenêtre / du menu déroulant (conception)
         self._lock = threading.Lock()
         self._s = dict(state="idle", title="Prêt", action="", label="", value=0, total=None, footer="",
                        phase=None, p_value=0, p_total=None, phase_t=0.0,
@@ -89,6 +93,14 @@ class Hub:
         cur = self._scale_pref or self._k
         self._scale_pref = P.clamp_scale(round((cur + step) * 20) / 20)
         self._k_req = True
+        self.save_pos()
+        self._ver += 1
+
+    def set_theme(self, name) -> None:
+        """Thème du HUD « barre » (Outils > Affichage). Appliqué tout de suite, mémorisé dans hub_pos.json."""
+        from .theme import apply_theme
+        self._theme = apply_theme(name)
+        self._theme_req = True
         self.save_pos()
         self._ver += 1
 
@@ -197,6 +209,12 @@ class Hub:
             if data.get("grp") in [g for g, _t in modes.GROUPS]:
                 self._grp = data["grp"]
             self._collapsed = bool(data.get("collapsed", False))
+            if data.get("theme"):
+                self._theme = str(data["theme"])
+            if modes.get(data.get("sel")):
+                self._sel = data["sel"]
+            if "anim" in data:
+                RUNTIME["anim"] = bool(data["anim"])
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             pass
 
@@ -204,7 +222,9 @@ class Hub:
         try:
             with open(self.POS_FILE, "w", encoding="utf-8") as f:
                 json.dump({"v": 2, "rel": list(self._rel) if self._rel else None, "abs": list(self._abs) if self._abs else None,
-                           "scale": self._scale_pref, "grp": self._grp, "collapsed": self._collapsed}, f)
+                           "scale": self._scale_pref, "grp": self._grp, "collapsed": self._collapsed,
+                           "theme": self._theme, "sel": self._sel,
+                           "anim": RUNTIME.get("anim", True)}, f)
         except OSError:
             pass
 
@@ -224,7 +244,7 @@ class Hub:
             import tkinter as tk
             import tkinter.font as tkfont
             from ..dpi import dpi_scale
-            from .view import HubView
+            from .bar import BarView as HubView
             root = tk.Tk()
             root.withdraw()
             root.title("egg_hub")
@@ -241,7 +261,7 @@ class Hub:
                     root.attributes(attr, val)
                 except Exception:
                     pass
-            W = self.W
+            W = self.win_w
             cv_real = tk.Canvas(root, width=W, height=200, bg=T["key"], highlightthickness=0, bd=0)
             cv_real.pack()
             fonts = {                                           # polices de CONCEPTION : servent aux mesures de texte
@@ -258,6 +278,8 @@ class Hub:
             }
             cv = ScaledCanvas(cv_real, 1.0)
             self._load_pos()
+            from .theme import apply_theme
+            self._theme = apply_theme(self._theme)
             view = HubView(self, cv, fonts)
             v = {"win": None, "anchor": None, "shown": False, "tick": 0, "h": 200, "drag": None, "err": False, "hwnd": None, "miss": 0,
                  "sig": None, "k": 1.0, "applied": None, "areas": P.work_areas(), "areas_t": 0}
@@ -356,7 +378,8 @@ class Hub:
                         if target[0] == "count":
                             self.count = max(1, min(99, int(round(num))))
                         else:
-                            settings.set_value(target[1], num)       # borne + enregistre + applique tout de suite, comme les boutons
+                            fac = view.unit_of(target[1])[0] if hasattr(view, "unit_of") else 1
+                            settings.set_value(target[1], num / fac)       # borne + enregistre + applique tout de suite, comme les boutons
                     except (ValueError, KeyError):
                         pass                                          # texte illisible : on garde l'ancienne valeur
                 self._ver += 1
@@ -367,16 +390,27 @@ class Hub:
                 if self._busy and target[0] == "count":
                     return
                 if not BACKGROUND_MODE and self._busy and not is_paused():
+                    view.s["note"] = ("Bot en marche : glisse la valeur ou utilise la molette (saisie au clavier en pause)", time.time() + 5)
+                    self._ver += 1
                     return          # sans le mode arrière-plan, les touches du bot iraient dans le HUD : on saisit en pause seulement
                 edit_end(True)
                 if target[0] == "count":
                     cur = str(self.count)
                 else:
                     p = settings.spec(target[1])
-                    cur = f"{settings.get(target[1]):.{p.decimals}f}" if p.kind == "float" else str(settings.get(target[1]))
+                    fac = view.unit_of(target[1])[0] if hasattr(view, "unit_of") else 1
+                    if fac != 1:
+                        cur = str(int(round(settings.get(target[1]) * fac)))
+                    else:
+                        cur = f"{settings.get(target[1]):.{p.decimals}f}" if p.kind == "float" else str(settings.get(target[1]))
                 ed["target"] = target
                 view.s["edit"] = target
                 ent = ed["entry"]
+                try:
+                    ent.config(bg=T["bg"], fg=T.get("acc1", T["amber"]), insertbackground=T["text"], highlightcolor=T.get("acc1", T["amber"]),
+                               highlightbackground=T["line"], selectbackground=T["line"], selectforeground=T["text"])
+                except Exception:
+                    pass
                 ent.delete(0, "end")
                 ent.insert(0, cur)
                 redraw()                                              # pose view.s["edit_rect"]
@@ -428,6 +462,9 @@ class Hub:
                     if self._k_req:
                         self._k_req = False
                         apply_scale()
+                    if self._theme_req:
+                        self._theme_req = False
+                        v["sig"] = None
                     win = v["win"]
                     minimized = bool(win is not None and getattr(win, "isMinimized", False))
                     absent = bool(self.anchor_title) and win is None
@@ -478,6 +515,13 @@ class Hub:
                 name = hit_at(e)
                 if name == "header":
                     name = None
+                cur = "sb_h_double_arrow" if (name and (name.startswith("p:edit:") or name == "countedit")) else ("hand2" if name and not name.startswith("p:row:") and name != "count" else "")
+                if cur != v.get("cursor"):
+                    v["cursor"] = cur
+                    try:
+                        cv_real.config(cursor=cur)
+                    except Exception:
+                        pass
                 if name != view.s["hover"]:
                     view.s["hover"] = name
                     redraw()
@@ -487,13 +531,29 @@ class Hub:
                     view.s["hover"] = None
                     redraw()
 
+            def scrub_apply(name, delta):
+                """Glisser une valeur : delta pas (positif = plus). Ne prend jamais le focus : marche pendant que le bot tourne."""
+                if not delta:
+                    return
+                if name == "countedit":
+                    if not self._busy:
+                        self.count = max(1, min(99, self.count + delta))
+                    return
+                key = name.split(":", 2)[2]
+                p = settings.spec(key)
+                if p.kind in ("int", "float"):
+                    settings.bump(key, 1 if delta > 0 else -1, abs(delta))
+
             def on_press(e):
                 name = hit_at(e)
                 if name == "header":
                     edit_end(True)
                     v["drag"] = (e.x_root, e.y_root, root.winfo_x(), root.winfo_y())
                 elif name and (name.startswith("p:edit:") or name == "countedit"):
-                    edit_start(("count", "") if name == "countedit" else ("p", name.split(":", 2)[2]))
+                    if ed["target"] is not None and ed["target"] == (("count", "") if name == "countedit" else ("p", name.split(":", 2)[2])):
+                        return                                       # clic dans le champ déjà ouvert
+                    edit_end(True)
+                    v["scrub"] = {"name": name, "x": e.x_root, "done": 0, "moved": False}
                 elif name:
                     edit_end(True)
                     view.act(name)
@@ -502,11 +562,31 @@ class Hub:
                     edit_end(True)
 
             def on_drag(e):
+                sc = v.get("scrub")
+                if sc is not None:
+                    dx = e.x_root - sc["x"]
+                    if abs(dx) > 3 * v["k"]:
+                        sc["moved"] = True
+                    if sc["moved"]:
+                        steps = int(dx / (7 * v["k"]))              # 7 px de conception = 1 pas
+                        scrub_apply(sc["name"], steps - sc["done"])
+                        if steps != sc["done"]:
+                            sc["done"] = steps
+                            self._ver += 1
+                            redraw()
+                    return
                 if v["drag"] is not None:
                     x0, y0, wx, wy = v["drag"]
                     root.geometry(f"+{wx + e.x_root - x0}+{wy + e.y_root - y0}")
 
             def on_release(e):
+                sc = v.get("scrub")
+                if sc is not None:
+                    v["scrub"] = None
+                    if not sc["moved"]:                               # simple clic : saisie au clavier
+                        name = sc["name"]
+                        edit_start(("count", "") if name == "countedit" else ("p", name.split(":", 2)[2]))
+                    return
                 if v["drag"] is None:
                     return
                 x0, y0, wx, wy = v["drag"]
@@ -530,7 +610,8 @@ class Hub:
                 self.reset_position()
 
             def on_wheel(e):
-                if view.wheel(hit_at(e) or "", 1 if e.delta > 0 else -1):
+                mult = 10 if (e.state & 0x0004) else 1                # Ctrl + molette : pas × 10
+                if view.wheel(hit_at(e) or "", 1 if e.delta > 0 else -1, mult):
                     redraw()
 
             cv_real.bind("<Motion>", on_motion)
@@ -577,7 +658,17 @@ class Hub:
                     tb.iconify()
                 except Exception as e:
                     _print(f"(Bouton de la barre des tâches indisponible : {e})")
+            def fast() -> None:
+                """Boucle rapide (~30 images / s) : seulement pendant une animation (survol, clic, menu, progression...)."""
+                try:
+                    if v["shown"] and v["drag"] is None and hasattr(view, "wants_fast") and view.wants_fast() and view.signature() != v["sig"]:
+                        redraw()
+                except Exception:
+                    pass
+                root.after(33, fast)
+
             tick()
+            fast()
             self._ready.set()
             root.mainloop()
         except Exception as e:

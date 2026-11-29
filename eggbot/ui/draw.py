@@ -1,4 +1,6 @@
 """Outils de dessin partagés (canvas tkinter) et petites fonctions Windows pour la fenêtre du HUD."""
+import math
+
 from .theme import T, lerp
 
 
@@ -66,10 +68,30 @@ class ScaledCanvas:
     polices de conception : la mise en page est identique à toute échelle, seule la résolution change.
 
     k = 1 : strictement équivalent à un canvas ordinaire. Testable sans tkinter (tests/test_hudscale.py)."""
-    _DRAW = {"create_line", "create_oval", "create_polygon", "create_rectangle", "create_text"}
+    _DRAW = {"create_arc", "create_line", "create_oval", "create_polygon", "create_rectangle", "create_text"}
 
     def __init__(self, cv, k: float = 1.0, font_map=None):
         self._cv, self.k, self._fonts = cv, float(k), font_map or {}
+        self.ox = self.oy = 0.0          # origine du dessin (coordonnées de conception) : décalage optionnel du dessin
+
+    def set_origin(self, ox: float, oy: float = 0.0) -> None:
+        self.ox, self.oy = float(ox), float(oy)
+
+    def _shift(self, args):
+        """Ajoute l'origine aux coordonnées (x, y, x, y...). Sans effet quand l'origine est (0, 0) : le HUD classique est inchangé."""
+        if not (self.ox or self.oy):
+            return args
+        num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)      # noqa: E731
+        out, i = [], 0
+        for a in args:
+            if isinstance(a, (list, tuple)):
+                out.append(type(a)(v + (self.ox if j % 2 == 0 else self.oy) if num(v) else v for j, v in enumerate(a)))
+            elif num(a):
+                out.append(a + (self.ox if i % 2 == 0 else self.oy))
+                i += 1
+            else:
+                out.append(a)
+        return tuple(out)
 
     def set_scale(self, k: float, font_map=None) -> None:
         self.k = float(k)
@@ -94,11 +116,15 @@ class ScaledCanvas:
             out["font"] = self._fonts[id(f)]
         return out
 
+    layer_tag = None     # couche en cours de dessin (bar.py) : chaque élément créé reçoit cette étiquette -> on ne redessine que la couche qui change
+
     def __getattr__(self, name):
         attr = getattr(self._cv, name)
         if name in self._DRAW:
             def draw(*args, **kw):
-                return attr(*[self._num(a) for a in args], **self._kw(kw))
+                if self.layer_tag:
+                    kw = dict(kw, tags=self.layer_tag)
+                return attr(*[self._num(a) for a in self._shift(args)], **self._kw(kw))
             return draw
         return attr
 
@@ -118,10 +144,17 @@ class Draw:
         self.cv, self.f = cv, fonts
 
     def rrect(self, x1, y1, x2, y2, r, **kw):
-        r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
-        pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
-               x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
-        return self.cv.create_polygon(pts, smooth=True, **kw)
+        """Rectangle aux coins VRAIMENT arrondis : chaque coin est un quart de cercle calculé point par point
+        (l'ancien polygone « smooth » de tkinter donnait des coins mous, ni ronds ni carrés). r = demi-hauteur -> pilule parfaite."""
+        r = max(0.0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
+        k = getattr(self.cv, "k", 1.0) or 1.0
+        n = max(3, min(24, int(r * k * 0.9) + 2))           # assez de points pour un arc lisse à l'échelle d'affichage
+        pts = []
+        for cx, cy, a0 in ((x2 - r, y1 + r, -90), (x2 - r, y2 - r, 0), (x1 + r, y2 - r, 90), (x1 + r, y1 + r, 180)):
+            for i in range(n + 1):
+                a = math.radians(a0 + 90 * i / n)
+                pts += [cx + r * math.cos(a), cy + r * math.sin(a)]
+        return self.cv.create_polygon(pts, **kw)
 
     def fit(self, text, font, maxw):
         if font.measure(text) <= maxw:

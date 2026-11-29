@@ -6,7 +6,7 @@ Pour ajouter un test / outil sans réglages : une ligne dans TOOLS (+ sa fonctio
   eggs   : True = la barre « ÉQUIPE » (oeufs) est affichée pendant ce mode. Faux pour les chasses : elles affichent un compteur de rencontres.
   count  : libellé du compteur du menu (nombre d'oeufs...) ou None si le mode n'en a pas besoin
   tabs   : sous-onglets de réglages (clés de settings.SUBTABS) montrés sur la page du mode ; () = pas de réglages, un clic lance directement
-L'onglet SYSTÈME n'a pas de liste : il affiche directement les options et raccourcis (ui/pages.py, page_opts).
+L'onglet SYSTÈME n'a pas de liste : il affiche directement les options et raccourcis (ui/bar.py, menu Outils).
 """
 from collections import namedtuple
 
@@ -31,7 +31,7 @@ MODES = (
     # ---------- ÉLEVAGE
     Mode("hatch", "Éclore seulement", "Fait éclore les oeufs déjà dans l'équipe", "egg", True, "Nombre d'oeufs", ("hatch", "talk")),
     Mode("happy", "Bonheur", "Allers-retours seuls pour monter le bonheur", "egg", False, "Dizaines de points", ("happy", "ride")),
-    Mode("express", "Breed express", "Contrôle sur place, Ctrl+R si raté, sans Centre", "egg", True, None, ("iv",) + _EGG_TABS + ("reset",)),
+    Mode("express", "Breed express", "Contrôle sur place, Ctrl+R si raté", "egg", True, None, ("iv",) + _EGG_TABS + ("reset",)),
     Mode("shinyexp", "Breed shiny express", "Comme express, mais shiny seulement (pas d'IV)", "egg", True, None, ("shinyhud",) + _EGG_TABS + ("reset",)),
     # ---------- CHASSE
     Mode("shinyhunt", "Chasse shiny légendaire", "E, E puis étoile en combat ; sinon Ctrl+R", "hunt", False, None, ("shunt", "reset")),
@@ -51,7 +51,7 @@ TOOL_SECTIONS = (
 )
 TOOLS = {
     "t_selftest": ("Capture + touches", "La capture n'est pas noire et les touches arrivent dans le jeu", "read"),
-    "t_scale": ("Échelle de l'écran", "Devant le Centre : le jeu est-il vu à la bonne taille ?", "read"),
+    "t_scale": ("Échelle de l'écran", "Près de la pension : le jeu est-il vu à la bonne taille ?", "read"),
     "t_iv": ("Lecture des IV (page Stats)", "Page « IV ET EV » affichée : stats à 31 + valeur de chaque barre", "read"),
     "t_gender": ("Sexe + shiny (1re page du résumé)", "1re page du résumé affichée : ♂ / ♀ et étoile", "read"),
     "t_shiny": ("Shiny (page Résumé)", "Page Résumé affichée : étoile shiny ou non", "read"),

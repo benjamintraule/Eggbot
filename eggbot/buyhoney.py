@@ -1,4 +1,4 @@
-"""Mode « Achat miel » (onglet IV · CENTRE).
+"""Mode « Achat miel ».
 
 Le perso reste IMMOBILE devant le vendeur (Centre Pokémon). Boucle sans fin :
     E, Bas, E, E   puis on recommence

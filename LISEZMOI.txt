@@ -93,7 +93,7 @@ Autres soucis courants :
  - « Fenêtre introuvable » : le titre de la fenêtre du jeu doit contenir « Platinum Together ».
  - Le bot « ne voit rien » (capture noire) : le jeu est probablement en plein écran exclusif, réduit, ou caché derrière une autre fenêtre.
  - Le jeu a un affichage très modifié (filtre de couleurs, mod graphique) : les images de référence peuvent ne plus correspondre ;
-   lance « Échelle de l'écran » devant le Centre Pokémon : « Échelle correcte » = tout est bon.
+   lance « Échelle de l'écran » près de la pension : « Échelle correcte » = tout est bon.
  - Réglages avancés : crée un fichier config.json à côté de EggBot.exe, par exemple {"GAME_SPEED": 3, "HUD_SCALE": 1.25}.
 
 

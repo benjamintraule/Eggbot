@@ -41,7 +41,7 @@ class HubView(PagesMixin):
         hub, now = self.hub, time.time()
         bucket = int(now * 6) if self._anim else (int(now) if self._note else 0)
         return (hub._ver, settings.version(), self.s["hover"], hub._grp, hub._page, tuple(sorted(hub._sub.items())), hub._collapsed,
-                hub._busy, hub._status, hub.count, self.s.get("edit"), is_paused(), bucket, RUNTIME.get("console"), bool(hub._confirm_reset_t),
+                hub._busy, hub._status, hub.count, self.speed_note(), self.speed_seen(), self.s.get("edit"), is_paused(), bucket, RUNTIME.get("console"), bool(hub._confirm_reset_t),
                 tuple(sorted((k, bool(v)) for k, v in RUNTIME.items() if isinstance(v, bool))))
 
     # ------------------------------------------------------------ actions
@@ -75,7 +75,10 @@ class HubView(PagesMixin):
             else:
                 hub.bump_scale(0.1 if rest == "+" else -0.1)
         elif k == "speed":
-            settings.set_speed(int(rest))
+            if rest == "auto":
+                self.read_speed()
+            else:
+                settings.set_speed(int(rest))
         elif k == "minus" and not hub._busy:
             hub.count = max(1, hub.count - 1)
         elif k == "plus" and not hub._busy:
@@ -344,16 +347,60 @@ class HubView(PagesMixin):
         Déplacements et pauses du bot sont recalculés tout de suite."""
         cv, d, f, W, hv = self.cv, self.d, self.f, self.hub.W, self.s["hover"]
         cur = settings.speed()
-        bw, gap = 42, 4
+        bw, gap, aw = 42, 4, 52
         x0 = W - 14 - len(self.SPEEDS) * bw - (len(self.SPEEDS) - 1) * gap
+        xa = x0 - gap - aw                                                    # bouton « LIRE » : lit la vitesse à l'écran (badge sous l'équipe)
         tk = getattr(C_, "TIME_K", 1.0)
         title = f"VITESSE x{cur}" if cur not in self.SPEEDS else "VITESSE DU JEU"
         cv.create_text(16, y + 7, text=title, anchor="w", fill=T["faint"], font=f["tag"])
-        info = d.fit(f"trajets ×{tk:.2f} · pauses ×{settings.pause_factor():.2f}", f["tag"], x0 - 16 - 8)
-        cv.create_text(16, y + 19, text=info, anchor="w", fill=T["dim"], font=f["tag"])
+        note = self.speed_note()
+        try:
+            from .. import speedread
+            seen = speedread.watch_status()                                   # « jeu x4 » = ce que la surveillance lit dans le jeu (vide si elle ne tourne pas)
+        except Exception:
+            seen = ""
+        base = f"trajets ×{tk:.2f} · pauses ×{settings.pause_factor():.2f}"
+        info = d.fit(note or (f"{seen} · {base}" if seen else base), f["tag"], xa - 16 - 8)
+        cv.create_text(16, y + 19, text=info, anchor="w", fill=T["text"] if note else T["dim"], font=f["tag"])
+        self.button("speed:auto", xa, y, xa + aw, y + 26, "LIRE", on=False, font="row", r=8)
         for i, n in enumerate(self.SPEEDS):
             x1 = x0 + i * (bw + gap)
             self.button(f"speed:{n}", x1, y, x1 + bw, y + 26, f"x{n}", on=(n == cur), font="row", r=8)
+
+    def speed_seen(self) -> str:
+        try:
+            from .. import speedread
+            return speedread.watch_status()
+        except Exception:
+            return ""
+
+    def speed_note(self) -> str:
+        """Message du bouton LIRE (affiché ~6 s à la place de « trajets ×... »)."""
+        text, until = getattr(self.hub, "_speed_msg", ("", 0.0))
+        if text and time.time() < until:
+            return text
+        from .. import speedread                                             # message de la surveillance (« Vitesse du jeu changée : x3 -> x4 »)
+        return speedread.current_note()
+
+    def read_speed(self) -> None:
+        """Bouton LIRE : lit le badge de vitesse du jeu et règle le sélecteur dessus. Dans un fil à part : l'interface ne se fige pas pendant les captures."""
+        import threading
+        hub = self.hub
+        if getattr(hub, "_speed_reading", False):
+            return
+        hub._speed_reading = True
+        hub._speed_msg = ("Lecture de la vitesse du jeu...", time.time() + 30)
+
+        def work():
+            try:
+                from .. import speedread
+                speedread.sync(announce=lambda m: setattr(hub, "_speed_msg", (m, time.time() + 6)))
+            except BaseException as e:                                        # SystemExit (arrêt demandé) compris : jamais d'erreur dans le HUD
+                hub._speed_msg = (f"Lecture impossible : {e}", time.time() + 6)
+            finally:
+                hub._speed_reading = False
+                hub._ver = getattr(hub, "_ver", 0) + 1
+        threading.Thread(target=work, daemon=True).start()
 
     # ------------------------------------------------------------ cartes du haut
     def card_progress(self, cy0, st, main, c1, c2, eta, per, elapsed, show_party, run_mode):
