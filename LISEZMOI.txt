@@ -1,4 +1,4 @@
-POKEMON EGG BOT - Platinum Together
+POKEMON EGG BOT - Platinum Together test
 ===================================
 
 Un assistant qui joue à ta place les tâches longues et répétitives de Pokémon Platinum Together :
