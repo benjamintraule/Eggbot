@@ -79,11 +79,13 @@ with tempfile.TemporaryDirectory() as tmp:
         check("zip avec chemin ../ refusé", True)
 
 # ---- script de copie
-txt = updater.script_text(r"C:\Temp\new\EggBot", r"C:\Jeux\EggBot", 4242, "EggBot.exe", r"C:\Temp\eggbot_update_ab")
-check("script : attend la fermeture du bot (PID)", 'PID eq 4242' in txt)
-check("script : robocopy sans /MIR (rien n'est supprimé)", "robocopy" in txt and "/MIR" not in txt and "/E " in txt)
+txt = updater.script_text(r"C:\Temp\new\EggBot", r"C:\Jeux\EggBot", "EggBot.exe", r"C:\Temp\eggbot_update_ab")
+check("script : robocopy avec nouvelles tentatives, sans /MIR (rien n'est supprimé)", "robocopy" in txt and "/R:60" in txt and "/MIR" not in txt and "/E " in txt)
+check("script : aucune commande qui dépend d'une console (tasklist / find / timeout)", not any(w in txt.lower() for w in ("tasklist", "find ", "timeout")))
+check("script : petit délai par ping", "ping -n" in txt)
 check("script : réglages utilisateur exclus", all(f'"{n}"' in txt for n in ("config.json", "targets.json", "live_settings.json", "iv_rules.json")) and '"logs"' in txt)
 check("script : relance le bot", r'start "" "C:\Jeux\EggBot\EggBot.exe"' in txt)
+check("script : nettoie le dossier temporaire et s'efface", r'rmdir /s /q "C:\Temp\eggbot_update_ab"' in txt and 'del "%~f0"' in txt)
 
 # ---- déroulé : réponse Non / Oui hors exe
 new = {"tag": "v99.0", "version": "99.0", "notes": "notes", "page": "https://github.com/x/y/releases", "url": "https://x/EggBot.zip", "size": 1}

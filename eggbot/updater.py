@@ -106,36 +106,35 @@ def unpack(zpath: str, dest: str) -> str:
     return root
 
 
-def script_text(src: str, dst: str, pid: int, exe_name: str = "EggBot.exe", cleanup: str = None) -> str:
-    """Script .bat : attend la fermeture du bot, copie par-dessus l'installation (robocopy, sans /MIR : rien n'est supprimé), relance le bot."""
+def script_text(src: str, dst: str, exe_name: str = "EggBot.exe", cleanup: str = None) -> str:
+    """Script .bat : laisse le bot se fermer, copie par-dessus l'installation (robocopy, sans /MIR : rien n'est supprimé), relance le bot.
+    Volontairement SANS tasklist/find/timeout : lancé depuis EggBot.exe (programme sans console), ces commandes restaient bloquées à attendre une
+    saisie clavier. robocopy réessaie lui-même (60 x 1 s) les fichiers encore verrouillés tant que le bot n'a pas fini de se fermer."""
     xf = " ".join(f'"{n}"' for n in USER_FILES)
     xd = " ".join(f'"{n}"' for n in USER_DIRS)
+    msg = "La mise a jour d''EggBot a echoue : voir update.log dans le dossier du bot."
     return "\r\n".join([
         "@echo off",
         "chcp 65001 >nul",
         f'set "LOG={dst}\\update.log"',
-        "echo Mise a jour %DATE% %TIME% > \"%LOG%\"",
-        ":wait",
-        f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul',
-        "if not errorlevel 1 (",
-        "    timeout /t 1 /nobreak >nul",
-        "    goto wait",
-        ")",
-        "timeout /t 1 /nobreak >nul",
-        f'robocopy "{src}" "{dst}" /E /R:10 /W:1 /NFL /NDL /NJH /NJS /XF {xf} /XD {xd} >> "%LOG%" 2>&1',
+        'echo Mise a jour %DATE% %TIME% > "%LOG%"',
+        "ping -n 4 127.0.0.1 >nul",
+        f'robocopy "{src}" "{dst}" /E /R:60 /W:1 /NFL /NDL /NJH /NJS /XF {xf} /XD {xd} >> "%LOG%" 2>&1',
         "if errorlevel 8 (",
-        "    echo ECHEC de la copie >> \"%LOG%\"",
-        "    msg %USERNAME% \"La mise a jour d'EggBot a echoue : voir update.log dans le dossier du bot.\" >nul 2>nul",
+        '    echo ECHEC de la copie >> "%LOG%"',
+        f"    powershell -NoProfile -Command \"[void][System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms');[System.Windows.Forms.MessageBox]::Show('{msg}','EggBot')\" >nul 2>&1",
+        ") else (",
+        '    echo Copie terminee >> "%LOG%"',
         ")",
         f'start "" "{dst}\\{exe_name}"',
-        *([f'rmdir /s /q "{cleanup}" >nul 2>nul'] if cleanup else []),
+        *([f'rmdir /s /q "{cleanup}" >nul 2>&1'] if cleanup else []),
         '(goto) 2>nul & del "%~f0"',
         "",
     ])
 
 
 def apply(root: str) -> None:
-    """Lance le script de copie puis ferme le bot (il relancera la nouvelle version)."""
+    """Lance le script de copie (en arrière-plan, sans fenêtre) puis ferme le bot : le script copie les fichiers et relance la nouvelle version."""
     dst = install_dir()
     bat = os.path.join(tempfile.gettempdir(), "eggbot_apply_update.bat")
     work = root
@@ -143,9 +142,11 @@ def apply(root: str) -> None:
         work = os.path.dirname(work)
     cleanup = work if os.path.basename(work).startswith("eggbot_update_") else None       # dossier temporaire à effacer après la copie
     with open(bat, "w", encoding="utf-8", newline="") as f:
-        f.write(script_text(root, dst, os.getpid(), os.path.basename(sys.executable), cleanup))
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
-    subprocess.Popen(["cmd", "/c", bat], creationflags=flags, close_fds=True)
+        f.write(script_text(root, dst, os.path.basename(sys.executable), cleanup))
+    # CREATE_NO_WINDOW : console invisible mais VALIDE (avec DETACHED_PROCESS, cmd ouvrait une fenêtre et ses commandes se bloquaient) ;
+    # entrées/sorties explicitement fermées : EggBot.exe n'a pas de console, il n'a rien à transmettre.
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    subprocess.Popen(["cmd", "/c", bat], creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     log("Mise à jour : script lancé, fermeture du bot")
     os._exit(0)
 
