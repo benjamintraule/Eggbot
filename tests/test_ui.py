@@ -223,6 +223,12 @@ for m in modes.MODES:
 hub, cv, view = make()
 view.draw()
 check("ÉQUIPE" not in cv.texts(), "au repos (aucun mode lancé) : pas de barre d'oeufs")
+from eggbot import __version__                       # noqa: E402
+check(f"v{__version__}" in cv.texts(), f"la version installée (v{__version__}) est affichée en bas du HUD")
+hub, cv, view = make()
+hub._status = "Un message d'état très long " * 6
+view.draw()
+check(f"v{__version__}" in cv.texts(), "version toujours affichée même avec un long message d'état")
 
 # ------------------------------------------------------------------ 5. clics
 print("5. Clics et navigation")

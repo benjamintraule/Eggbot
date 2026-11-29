@@ -8,7 +8,7 @@ import time
 
 from ..config import *      # noqa: F401,F403
 from .. import config as C_
-from .. import legend_cfg, modes, settings, targets
+from .. import __version__, legend_cfg, modes, settings, targets
 from ..logger import stats
 from ..winio import PAUSE_KEY, _stop_flag, is_paused, pause_available, set_console_visible, toggle_pause
 from .draw import Draw
@@ -519,5 +519,8 @@ class HubView(PagesMixin):
         y += 26
         dot = T["amber"] if paused else (T["green"] if hub._busy else self.a2)
         cv.create_oval(18, y + 5, 26, y + 13, fill=dot, outline="")
-        cv.create_text(34, y + 9, text=d.fit("En pause : clique sur Reprendre" if paused else hub._status, f["text"], W - 50), anchor="w", fill=T["dim"], font=f["text"])
+        vtxt = f"v{__version__}"                                                # version installée (en bas à droite) : utile pour savoir si la mise à jour est passée
+        vw = f["small"].measure(vtxt)
+        cv.create_text(W - 16, y + 9, text=vtxt, anchor="e", fill=T["faint"], font=f["small"])
+        cv.create_text(34, y + 9, text=d.fit("En pause : clique sur Reprendre" if paused else hub._status, f["text"], W - 50 - vw - 8), anchor="w", fill=T["dim"], font=f["text"])
         return y + 22
