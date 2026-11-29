@@ -71,6 +71,7 @@ def hms(sec) -> str:
 
 class BarView:
     WIDTH = 800           # largeur de la fenêtre (conception)
+    WIN_H = 1250          # hauteur FIXE de la fenêtre (conception) : plus que le plus grand menu ; le bas est transparent et laisse passer les clics
     PANEL_W = 490         # largeur du menu déroulant
     H1, H2 = 46, 42       # hauteur des deux lignes de la barre
     ROW = 32              # hauteur d'une ligne de réglage
@@ -248,8 +249,8 @@ class BarView:
         a1, a2 = acc()
         c1, c2 = c1 or a1, c2 or a2
         h = y2 - y1
-        if c1 == c2 or x2 - x1 <= h:
-            return self.d.rrect(x1, y1, x2, y2, h / 2, fill=c1, outline="")
+        if c1 == c2 or x2 - x1 < 2.4 * h:                    # pilule trop courte pour un dégradé propre (ex. ×4) : une seule couleur
+            return self.d.rrect(x1, y1, x2, y2, h / 2, fill=c1 if c1 == c2 else lerp(c1, c2, 0.5), outline="")
         self.cv.create_oval(x1, y1, x1 + h, y2, fill=c1, outline="")
         self.cv.create_oval(x2 - h, y1, x2, y2, fill=c2, outline="")
         self.d.gradient_h(x1 + h / 2, y1, x2 - h / 2, y2, c1, c2)
@@ -602,6 +603,7 @@ class BarView:
         self._gold = gold
         sg = self._sigs()
         bh, open2, _ca = self._coll(now)
+        _ca = _ca and self.ANIM
         shown, k, closing = self._panel_state(now)
         layered = self.LAYERS and hasattr(cv, "layer_tag")
         full = not layered or self._last is None
@@ -657,10 +659,30 @@ class BarView:
         self._last = sg
         s["edit_rect"] = getattr(self, "_edit_rect", None)
         s["hits"] = self._lh.get("row1", []) + self._lh.get("row2", []) + [("header", 0, 0, W, bh)] + self._lh.get("panel", [])
-        h = bh
+        # Hauteur VISIBLE (animation) et hauteur de la FENÊTRE. Pendant une animation, la fenêtre prend tout de suite sa taille finale et
+        # un « cache » de la couleur transparente masque ce qui n'est pas encore déplié : redimensionner la fenêtre à chaque image
+        # faisait apparaître une bande noire sous Windows (zone découverte peinte en noir avant d'être redessinée).
         if shown and self._ph:
-            h = bh + (self._ph - bh) * k
-        return int(h + 1)
+            vis = bh + (self._ph - bh) * k
+            full = self._ph
+        else:
+            vis = bh
+            full = self.H1 + self.H2 if _ca else bh
+        self.vis_h = vis
+        if layered:
+            cv.delete("cover")
+        if full - vis > 0.5:
+            if layered:
+                cv.layer_tag = "cover"
+            cv.create_rectangle(0, vis + 1, W + 2, full + 4, fill=T["key"], outline="")
+            if layered:
+                cv.layer_tag = None
+            if hasattr(cv, "tag_raise"):
+                try:
+                    cv.tag_raise("cover")
+                except Exception:
+                    pass
+        return int(full + 1)
 
     # ------------------------------------------------------------ ligne 1 : état, progression, chrono, pause / stop, menu
     def row1(self, st, elapsed, W):

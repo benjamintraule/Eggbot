@@ -342,9 +342,16 @@ class Hub:
                 if v["drag"] is not None:
                     return
                 x, y, hw, hh = desired_position()
-                if force or v["applied"] != (x, y, hw, hh):
-                    root.geometry(f"{hw}x{hh}+{x}+{y}")
-                    v["applied"] = (x, y, hw, hh)
+                wh = win_h()
+                if force or v["applied"] != (x, y, hw, wh):
+                    root.geometry(f"{hw}x{wh}+{x}+{y}")
+                    v["applied"] = (x, y, hw, wh)
+
+            def win_h() -> int:
+                """Hauteur RÉELLE de la fenêtre : fixe (BarView.WIN_H), jamais changée quand un menu s'ouvre ou se ferme.
+                Agrandir la fenêtre faisait apparaître un bloc noir sous Windows (zone découverte peinte en noir avant tkinter).
+                Tout ce qui n'est pas dessiné a la couleur transparente : invisible et les clics passent au jeu."""
+                return int(max(v["h"], getattr(view, "WIN_H", 0)) * v["k"])
 
             # ---- saisie directe d'une valeur (clic sur le chiffre -> on tape -> Entrée). Les coordonnées de view.s["edit_rect"] sont celles de
             # CONCEPTION (400 px de large) : on les multiplie par l'échelle du HUD, comme le reste du dessin.
@@ -436,7 +443,8 @@ class Hub:
             def redraw() -> None:
                 v["h"] = view.draw()
                 v["sig"] = view.signature()
-                cv_real.config(height=int(v["h"] * v["k"]))
+                if cv_real.winfo_reqheight() != win_h():
+                    cv_real.config(height=win_h())
                 place(force=True)
                 edit_place()
 
@@ -498,7 +506,7 @@ class Hub:
                                 root.deiconify()
                                 place(force=True)
                                 keep_top(v["hwnd"])
-                            elif HUD_KEEP_ON_SCREEN and not P.is_fully_visible(root.winfo_x(), root.winfo_y(), root.winfo_width(), root.winfo_height(), v["areas"]) and v["drag"] is None:
+                            elif HUD_KEEP_ON_SCREEN and not P.is_fully_visible(root.winfo_x(), root.winfo_y(), root.winfo_width(), int(v["h"] * v["k"]), v["areas"]) and v["drag"] is None:
                                 place(force=True)
                 except Exception as e:                       # un bug de dessin ne doit jamais figer le HUD
                     if not v["err"]:
@@ -630,7 +638,7 @@ class Hub:
             def bring_back(_e=None) -> None:
                 RUNTIME["hud"] = True
                 v["shown"] = False                              # tick() refait deiconify + premier plan
-                if v["hwnd"] and not P.is_fully_visible(root.winfo_x(), root.winfo_y(), root.winfo_width(), root.winfo_height(), v["areas"]):
+                if v["hwnd"] and not P.is_fully_visible(root.winfo_x(), root.winfo_y(), root.winfo_width(), int(v["h"] * v["k"]), v["areas"]):
                     self.reset_position()
                 self._ver += 1
                 try:
