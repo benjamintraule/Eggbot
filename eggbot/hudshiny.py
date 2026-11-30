@@ -7,7 +7,6 @@ Tout est en coordonnées relatives : ça marche à n'importe quelle taille de fe
 
 Test : python egg_bot.py --hud-shiny-now   (équipe visible en haut à gauche, sur la carte)
 """
-import os
 import time
 
 import cv2

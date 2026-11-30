@@ -2,7 +2,7 @@
 
 Le perso reste IMMOBILE (il n'est jamais déplacé par ce mode). Boucle :
   I (inventaire), E (choisir le miel), E (confirmer)  -> l'écran de combat apparaît
-  -> on cherche l'étoile jaune à côté du nom des Pokémon adverses (en haut à gauche), comme dans la Chasse shiny herbes :
+  -> on cherche l'étoile jaune à côté du nom des Pokémon adverses (en haut à gauche) :
        * étoile = SHINY : le bot s'arrête, le combat reste ouvert, tu reprends la main ;
        * pas d'étoile : il clique sur FUITE, attend le retour sur la carte et recommence I, E, E.
 Tous les HONEY_RESET_EVERY essais (100 par défaut ; 0 = jamais) le bot RESET le jeu : RESET_KEY (Ctrl+R), « y », attente du retour sur la carte. Le jeu recharge
@@ -10,7 +10,7 @@ la dernière sauvegarde, donc le miel dépensé depuis est rendu : SAUVEGARDE le
 Dans le doute (combat jamais vu après plusieurs séquences, fuite sans effet, écran non reconnu) le bot s'arrête avec une capture dans ./debug/ :
 il n'envoie jamais de touches au hasard.
 
-La détection du combat, de l'étoile et la fuite sont celles de la Chasse shiny herbes (grasshunt.py) : mêmes zones (SHUNT_*), même bouton FUITE
+La détection du combat, de l'étoile et la fuite sont dans grasshunt.py : mêmes zones (SHUNT_*), même bouton FUITE
 (GRASS_FLEE_BUTTON / GRASS_FLEE_METHODS / GRASS_FLEE_KEYS / GRASS_FLEE_TIMEOUT / GRASS_DISMISS_EVERY).
 Réglages propres au miel : HONEY_* dans config.py (ou dans le HUD, onglet « Miel »).
 
@@ -88,7 +88,7 @@ def _recover_to_map(c) -> bool:
 
 
 def _reset_game() -> bool:
-    """Ctrl+R, « y » (comme les modes Reset légendaire), puis attend le retour sur la carte. True si la carte (équipe en haut à gauche) est de retour."""
+    """Ctrl+R, « y » (comme la Chasse shiny légendaire), puis attend le retour sur la carte. True si la carte (équipe en haut à gauche) est de retour."""
     st = cfg.snapshot()
     ui_set(action="Reset du jeu (Ctrl+R, Y) : retour à la dernière sauvegarde...")
     legend.press_combo(RESET_KEY)

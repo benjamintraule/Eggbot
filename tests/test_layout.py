@@ -111,7 +111,7 @@ from eggbot import grasshunt as GH, shinyhunt as SH  # noqa: E402
 C_ = GH._cfg()
 for anchor in ("right", "center", "left"):
     for name, asp in (("4:3", 4 / 3), ("21:9", 21 / 9)):
-        GH.forget_battle_anchor()
+        GH._BATTLE["anchor"] = None
         SH._ANCHOR["a"] = None
         H_, W_ = 1000, int(1000 * asp)
         img = np.full((H_, W_, 3), 40, np.uint8)
@@ -119,7 +119,7 @@ for anchor in ("right", "center", "left"):
         img[y0:y1, x0:x1] = (220, 30, 30)
         check(f"combat : menu ATTAQUE vu, collé à « {anchor} » ({name})", GH.battle_menu(img, C_) and GH.battle_anchor() == anchor)
         check(f"combat (chasse shiny) : menu vu, collé à « {anchor} » ({name})", SH.menu_ratio(img) >= 0.55 and SH._ANCHOR["a"] == anchor)
-GH.forget_battle_anchor()
+GH._BATTLE["anchor"] = None
 img = np.full((1000, 2333, 3), 40, np.uint8)
 check("combat : rien de rouge -> pas de menu", not GH.battle_menu(img, C_))
 

@@ -19,17 +19,10 @@ GROUPS = (
     ("sys", "SYSTÈME"),
 )
 
-# Pages sans lancement (affichées dans la liste de leurs groupes) : id -> (groupes, titre, sous-titre)
-PAGES = {
-    "res": (("egg", "tools"), "Résultats du contrôle", "Tableau des IV, sexe et shiny du dernier lot"),
-    "rules": (("egg",), "Règles d'arrêt", "Sexe + nombre d'IV à 31 qui arrêtent le Breed express"),
-}
-
 _EGG_TABS = ("eggs", "ride", "watch", "talk", "hatch")
 
 MODES = (
     # ---------- ÉLEVAGE
-    Mode("hatch", "Éclore seulement", "Fait éclore les oeufs déjà dans l'équipe", "egg", True, "Nombre d'oeufs", ("hatch", "talk")),
     Mode("happy", "Bonheur", "Allers-retours seuls pour monter le bonheur", "egg", False, "Dizaines de points", ("happy", "ride")),
     Mode("express", "Breed express", "Contrôle sur place, Ctrl+R si raté", "egg", True, None, ("iv",) + _EGG_TABS + ("reset",)),
     Mode("shinyexp", "Breed shiny express", "Comme express, mais shiny seulement (pas d'IV)", "egg", True, None, ("shinyhud",) + _EGG_TABS + ("reset",)),
@@ -44,11 +37,6 @@ MODES = (
 # Tests et outils SANS réglages : id -> (titre, sous-titre, rubrique). Un clic sur la ligne les lance (plus besoin d'ouvrir une console).
 # Les résultats s'affichent dans le cadre « RÉSULTAT » de l'onglet. Les fonctions sont dans egg_bot.TOOL_FUNCS.
 # rubrique -> (nom de l'onglet-puce, texte d'aide). « mods » = les modes de l'onglet qui ont leurs propres réglages (Check IV, Test route du Centre...).
-TOOL_SECTIONS = (
-    ("mods", "Outils", "Modes avec réglages : clic = réglages, ▶ = lancer"),
-    ("read", "Lecture", "Affiche d'abord l'écran du jeu indiqué, puis clique sur le test"),
-    ("calib", "Calibrer", "Repères et trajets enregistrés (F10 = démarrer / arrêter)"),
-)
 TOOLS = {
     "t_selftest": ("Capture + touches", "La capture n'est pas noire et les touches arrivent dans le jeu", "read"),
     "t_scale": ("Échelle de l'écran", "Près de la pension : le jeu est-il vu à la bonne taille ?", "read"),
@@ -67,8 +55,6 @@ TOOLS = {
 MODES = MODES + tuple(Mode(tid, t, s, "tools", False, None, ()) for tid, (t, s, _sec) in TOOLS.items())
 
 _BY_ID = {m.id: m for m in MODES}
-EGG_MODES = frozenset(m.id for m in MODES if m.eggs)
-HUNT_MODES = frozenset(m.id for m in MODES if m.group == "hunt")
 
 
 def get(mode_id):
@@ -84,40 +70,15 @@ def tools_in_section(section: str) -> list:
     return [(tid, t, s) for tid, (t, s, sec) in TOOLS.items() if sec == section]
 
 
-def settings_modes_in_tools() -> list:
-    """Modes de l'onglet TEST/OUTILS qui ont une page de réglages (les autres se lancent d'un clic)."""
-    return [m for m in MODES if m.group == "tools" and m.tabs]
-
-
 def is_tool(mode_id) -> bool:
     """Vrai pour tout ce qui se lance depuis l'onglet TEST/OUTILS (tests, outils, Check IV, Test route du Centre, Achat miel)."""
     m = _BY_ID.get(mode_id)
     return bool(m and m.group == "tools")
 
 
-
-
-def pages_in_group(group: str) -> list:
-    return [(pid, t, s) for pid, (gs, t, s) in PAGES.items() if group in gs]
-
-
-def groups_of(page_id) -> tuple:
-    """Groupes où une page / un mode est affiché (() si inconnu)."""
-    if page_id in _BY_ID:
-        return (_BY_ID[page_id].group,)
-    return tuple(PAGES.get(page_id, ((),))[0])
-
-
-def group_of(page_id):
-    """Premier groupe d'un mode ou d'une page (None si inconnu)."""
-    g = groups_of(page_id)
-    return g[0] if g else None
-
-
 def display_name(mode_id: str, n: int = 0, points_per_count: int = 10) -> str:
     """Texte du statut « En cours : ... »."""
-    return {"hatch": f"éclosion de {n} oeuf(s)", "collect": f"prise de {n} oeuf(s)",
-            "happy": f"Bonheur (+{n * points_per_count} points)"}.get(mode_id) or (_BY_ID[mode_id].title if mode_id in _BY_ID else mode_id)
+    return {"happy": f"Bonheur (+{n * points_per_count} points)"}.get(mode_id) or (_BY_ID[mode_id].title if mode_id in _BY_ID else mode_id)
 
 
 def log_name(mode_id: str) -> str:

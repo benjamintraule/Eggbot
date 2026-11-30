@@ -37,7 +37,6 @@ class Hub:
         self._log = []                   # dernières lignes écrites par le bot (cadre « RÉSULTAT » de l'onglet TEST/OUTILS)
         self._ver = 0                    # +1 à chaque changement de données : le HUD ne se redessine que si ça bouge
         self._t0, self._frozen = None, 0.0
-        self._marks = []                 # temps écoulé à chaque progression (pour l'ETA)
         self._queue = queue.Queue()
         self._busy, self._mode = False, None
         self._last_mode = None           # dernier mode lancé : décide de la carte du haut (barre d'oeufs ou compteur de rencontres)
@@ -54,7 +53,6 @@ class Hub:
         self._k_req = False              # l'échelle a changé : reconstruire polices et canevas
         self._last_toggle = 0.0
         self._grp, self._page, self._sub, self._collapsed = "egg", None, {}, False
-        self._confirm_reset_t = 0.0
         self._ready, self._failed = threading.Event(), None
         threading.Thread(target=self._run, daemon=True).start()
         self._ready.wait(5.0)
@@ -119,7 +117,6 @@ class Hub:
     def set(self, **kw) -> None:
         with self._lock:
             now = time.time()
-            old_value, old_total = self._s["value"], self._s["total"]
             if "state" in kw:
                 old, new = self._s["state"], kw["state"]
                 if new == "run" and old != "run":
@@ -128,7 +125,6 @@ class Hub:
                     self._frozen = now - self._t0
                 if new == "idle":
                     self._t0, self._frozen = None, 0.0
-                    self._marks = []
                     self._s.update(phase=None, p_value=0, p_total=None)
             if "phase" in kw and kw["phase"] != self._s["phase"]:
                 kw["phase_t"] = now
@@ -136,13 +132,6 @@ class Hub:
                 self._want_nav = (None, "res")           # premiers résultats d'un contrôle : on ouvre la page des IV (dans l'onglet affiché)
             self._s.update(kw)
             self._ver += 1
-            if "value" in kw or "total" in kw:
-                el = self._elapsed(now) or 0.0
-                v = self._s["value"]
-                if v < old_value or self._s["total"] != old_total or not self._marks:
-                    self._marks = [(v, el)]
-                elif v > old_value:
-                    self._marks.append((v, el))
 
     def add(self, text: str) -> None:
         """Compatibilité avec print() : la dernière ligne devient l'action en cours."""
@@ -156,17 +145,6 @@ class Hub:
             self.set(action=t.splitlines()[-1].strip() if "\n" in t else t)
         else:
             self._ver += 1
-
-    def _eta(self, st):
-        """(secondes restantes, secondes par oeuf) ou (None, None)."""
-        total, v = st["total"], st["value"]
-        if not total or len(self._marks) < 2 or v >= total:
-            return None, None
-        (v0, t0), (v1, t1) = self._marks[0], self._marks[-1]
-        if v1 <= v0 or t1 <= t0:
-            return None, None
-        per = (t1 - t0) / (v1 - v0)
-        return per * (total - v), per
 
     # --- modes ---
     def pick(self, mode: str, n: int) -> None:
@@ -654,6 +632,11 @@ class Hub:
                 try:
                     tb = tk.Toplevel(root)
                     tb.title("EggBot (clic = afficher le HUD)")
+                    if os.path.exists(ICON_FILE):                         # logo dans la barre des tâches (assets/eggbot.ico)
+                        try:
+                            tb.iconbitmap(default=ICON_FILE)
+                        except Exception:
+                            pass
                     tb.geometry("260x60+60+60")
                     tk.Label(tb, text="EggBot tourne.\nLe HUD est dans le jeu (F8 / F9).", justify="left").pack(padx=10, pady=8)
                     tb.protocol("WM_DELETE_WINDOW", lambda: None)       # la croix ne ferme rien : le bot continue

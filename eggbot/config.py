@@ -46,6 +46,7 @@ def _pick_data_dir() -> str:
 DATA_DIR = _pick_data_dir()
 SCRIPT_DIR = DATA_DIR                                    # ancien nom, utilisé par tous les modules pour leurs fichiers JSON
 TEMPLATES_DIR = os.path.join(RESOURCE_DIR, "templates")
+ICON_FILE = os.path.join(RESOURCE_DIR, "assets", "eggbot.ico")   # logo : barre des tâches (bouton EggBot) et EggBot.exe (EggBot.spec)
 LOG_DIR = os.path.join(DATA_DIR, "logs")
 DEBUG_DIR = os.path.join(DATA_DIR, "debug")
 # Code source de ce fichier : settings.py le relit pour recalculer les durées quand on change la vitesse du jeu dans le HUD.
@@ -179,10 +180,6 @@ OPPOSITE = {"up": "down", "down": "up", "left": "right", "right": "left"}
 SEARCH_DIRECTION = OPPOSITE[HOME_DIRECTION]
 SEARCH_STEP_SECONDS = 0.57 * TIME_K   # durée d'un pas de recherche
 SEARCH_MAX_STEPS = 7       # nombre maximum de pas avant d'abandonner
-# Fin de session (retour au point de départ) : le bot va au mur (HOME_DIRECTION) puis fait ce nombre de pas
-# (de SEARCH_STEP_SECONDS) vers le haut. Il ne cherche PAS le monsieur (plus de recherche en 24 pas).
-END_WALL_STEPS = 3
-END_FINE_TUNE = True        # True = après les pas, ajuste avec le monsieur s'il est visible (sans jamais le chercher)
 
 # Retour au point de départ des allers-retours après avoir pris l'oeuf :
 #   "route"  = rejoue un trajet que tu enregistres une fois (devant le monsieur -> point de départ).
@@ -219,7 +216,6 @@ HATCH_PHASE_RESYNC_EVERY = 4      # équipe pleine (plus d'oeufs à prendre) : r
 EGGS_IN_PARTY_AT_START = 0   # oeufs déjà dans l'équipe au lancement (le bot te le redemande)
 ASK_EGGS = False            # False = ne pose plus la question "Combien d'oeufs dans l'équipe ?" (on part de
                             # EGGS_IN_PARTY_AT_START au lancement, et du compte du bot après chaque lot)
-MAX_BATCHES = 20
 CONFIDENCE = 0.85
 # Après l'éclosion : on appuie sur Retour (X) en boucle. Cela passe les dialogues
 # et répond "Non" à "Voulez-vous le renommer ?".
@@ -231,9 +227,6 @@ HATCH_QUESTION_DELAY = 0.9           # (avant 2.0) pause SUPPLÉMENTAIRE après 
                             # Augmente si le bot appuie encore trop vite, baisse si c'est trop lent.
 HATCH_END_DELAY = 0.4                # (avant 1.0) pause à la fin de la séquence de Retour, avant de repartir
 HATCH_SMART = True                    # True = après chaque appui sur Retour, attendre aussi que l'écran ait fini de bouger (comme les attentes intelligentes du Breed 6IV)
-HATCH_SMART_EXTRA_FACTOR = 1.5        # attente en plus au maximum = cette part de la pause prévue (l'écran bouge encore : animation longue, lag)
-HATCH_STABLE_SECONDS = 0.3            # (avant 0.5) (s) l'écran doit être immobile aussi longtemps pour être considéré « prêt »
-HATCH_STABLE_PX = 12                  # nombre de pixels (image réduite 4x) qui peuvent encore changer sans que l'écran compte comme « en mouvement »
 HATCH_EXTRA_PRESSES_MAX = 4           # appuis supplémentaires sur Retour au maximum si le dialogue d'éclosion reste ouvert
 HATCH_FIRST_GAP = 0.6                 # (avant 1.0) (s) écart MINIMUM entre le 1er et le 2e appui sur Retour (la question « renommer ? » arrive après le jingle). Si un appui est mangé : remonte à 0.8 puis 1.0
 HATCH_PRESS_MIN_GAP = 0.3             # (avant 0.5) (s) écart minimum entre deux autres appuis sur Retour
@@ -243,12 +236,10 @@ HATCH_VERIFY_SECONDS = 0.8            # (s) après les appuis sur Retour : aucun
 HATCH_QUESTION_WAIT = 3.0             # (s) après le 1er appui : temps d'attente maximal de la question « Voulez-vous le renommer ? » (pendant le jingle l'écran est sans boîte de dialogue)
 HATCH_FINISH_MAX = 25.0               # (s) garde-fou : la validation des dialogues d'éclosion ne dure jamais plus longtemps
 STOP_KEY = "f12"
-RESTART_KEY = "f10"      # relance le bot (pause entre deux lots, ou après un arrêt) sans retourner dans la console
 EGG_TURN_SECONDS = 0.25     # pause après s'être tourné vers le monsieur, avant de lui parler
 EGG_TALK_DELAY = 0.4        # pause entre deux appuis sur E pendant la discussion (accéléré)
 EGG_AFTER_TALK_SECONDS = 0.3   # après la discussion : attente avant de repartir vers le point de départ (accéléré)
 RIDE_ARRIVAL_CHECK_SECONDS = 0.25   # au point de départ : pause avant la mesure de contrôle de position
-RESTART_DELAY = 2.0      # secondes d'attente après F10 avant de reprendre
 
 # Surcouche d'état (HUD) : petit panneau discret au-dessus du jeu. Il ne prend jamais le focus et laisse passer les clics.
 OVERLAY_ENABLED = True
@@ -256,19 +247,14 @@ OVERLAY_ANCHOR_TO_GAME = True   # True = accrochée à la fenêtre du jeu ; Fals
 OVERLAY_CORNER = "top-right"    # "top-right", "top-left", "bottom-right" ou "bottom-left" (si accrochée au jeu)
 OVERLAY_Y_OFFSET = 14           # distance au bord (haut ou bas) de la ZONE D'AFFICHAGE du jeu (px, à 100 % : multipliée par l'échelle du HUD)
 OVERLAY_MARGIN = 14             # distance au bord gauche/droit de la zone d'affichage (px, à 100 %)
-OVERLAY_WIDTH = 360             # largeur du panneau (px)
 OVERLAY_ALPHA = 0.94            # opacité (1.0 = opaque)
 OVERLAY_POS = (10, 10)          # position sur l'écran si OVERLAY_ANCHOR_TO_GAME = False
-RETURN_TO_START_AT_END = True   # à la fin : revient au point de départ des allers-retours (calibration 'ride')
 
 # Menu cliquable : petite barre toujours au-dessus du jeu (sans lui prendre le focus) pour choisir quoi lancer.
 UPDATE_CHECK = True              # au démarrage, cherche une nouvelle version sur GitHub et propose de l'installer (False = jamais ; aussi possible dans config.json)
 UPDATE_REPO = "benjamintraule/Eggbot"   # dépôt GitHub (compte/dépôt) dont on lit la dernière « Release »
-MENU_ENABLED = True
-MENU_X_OFFSET = 16           # position initiale du menu : décalage depuis le bord gauche de la fenêtre du jeu (px)
-MENU_Y_OFFSET = 44           # ... et depuis le bord haut (le menu se déplace ensuite à la souris, position mémorisée)
-HATCH_ONLY_COUNT = EGGS_PER_BATCH   # mode "Éclore seulement" : nombre d'oeufs proposé dans le menu
-HATCH_ONLY_START_DELAY = 3.0        # mode "Éclore seulement" : secondes d'attente avant de commencer
+HUD_DEFAULT_COUNT = 5               # valeur de départ du compteur du HUD (mode Bonheur : dizaines de points)
+HATCH_ONLY_START_DELAY = 3.0        # secondes d'attente avant de commencer (Bonheur, Breed express, Check IV)
 
 
 # ----- Contrôle des IV en fin de lot -----
@@ -281,11 +267,9 @@ IV_STATS_KEY = "right"        # page Stats (IV ET EV)
 IV_BACK_KEY = "left"          # revient à la 1re page du résumé (pour lire le sexe des Pokémon suivants)
 IV_READ_GENDER = True         # lit aussi le sexe (bleu = mâle, rouge = femelle)
 IV_GENDER_ALL = True          # True = sexe de chaque Pokémon (Gauche avant de lire les IV, Droite pour revenir) ; False = seulement du 1er
-IV_KEY_DELAY = 0.45           # pause (s) après chaque touche de la séquence d'ouverture (menus qui s'animent)
 IV_CHECK_COUNT = 5            # nombre de Pokémon à contrôler (le bot appuie sur Bas entre chaque)
 IV_FIRST_SLOT = 1             # emplacement du premier Pokémon contrôlé (juste pour l'affichage : « emplacement 1 »)
 IV_NEXT_KEY = "down"          # touche pour passer au Pokémon suivant
-IV_READ_DELAY = 0.9           # (secours) pause avant de relire une page non reconnue
 # Lecture accélérée : après chaque touche, le bot ne attend plus un délai fixe mais que l'écran ait changé PUIS soit stable.
 IV_MIN_WAIT = 0.10            # attente minimale (s) après une touche, avant de regarder l'écran
 IV_NOCHANGE_WAIT = 0.45       # si l'écran ne change pas du tout (2 Pokémon identiques), on lit quand même après ce délai (s)
@@ -294,7 +278,6 @@ IV_CHANGE_THRESH = 1.0        # différence moyenne (0-255) qui signifie « l'é
 IV_STABLE_THRESH = 0.35       # différence moyenne entre 2 captures qui signifie « l'écran ne bouge plus »
 IV_STATS_WATCH = (0.26, 0.28, 0.55, 0.60)   # zone surveillée sur la page Stats pour savoir si elle a changé / est stable
 IV_CLOSE_SEQUENCE = [KEYS["b"], KEYS["b"], KEYS["b"]]   # fermeture des menus : Retour x3 (le dernier Retour retirerait le sprint du vélo ; plus d'Échap)
-IV_CLOSE_DELAY = 0.35         # pause (s) entre deux appuis de la séquence de fermeture
 IV_PAGE_CONF = 0.70           # confiance minimale pour reconnaître le titre « IV ET EV »
 IV_MATCH_CONF = 0.72          # confiance minimale pour reconnaître un « Parfait »
 # Zones de la capture (fractions gauche, haut, droite, bas de la fenêtre) où chercher le titre et les « Parfait ».
@@ -313,7 +296,6 @@ IV_GENDER_MIN_AREA = 12       # taille minimale (px) de l'icône reconnue
 
 
 # ----- Détection (écran) -----
-MAN_TEMPLATE = "daycare_man.png"
 TARGETS_FILE = os.path.join(SCRIPT_DIR, "targets.json")
 EGG_STATE_MIN = 0.55
 EGG_STATE_MARGIN = 0.04
@@ -321,7 +303,6 @@ MAN_PARTIAL_MIN = 0.7
 MAN_CONF = 0.62
 TOLERANCE_PX = 75
 RIDE_TOLERANCE_PX = 45
-FINAL_TOLERANCE_PX = 20      # retour au point de départ en FIN de session : tolérance plus serrée (45 = pendant les allers-retours)
 STEP_SECONDS = 0.05 * TIME_K
 MIN_STEP_SECONDS = 0.03 * TIME_K
 MOVE_SPEED_PX = 2800 / TIME_K
@@ -351,7 +332,6 @@ EGG_DIALOG_FIRST_DELAY = 0.05   # (s) pause après le 1er E (ouverture du dialog
 EGG_DIALOG_POLL = 0.05        # (s) pause entre deux lectures du dialogue
 EGG_DIALOG_MIN = 0.80        # score minimal de reconnaissance d'un gabarit du dialogue
 EGG_DIALOG_THRESH = 150      # luminosité (0-255) au-dessus de laquelle un pixel compte comme « texte blanc »
-COLLECT_MAX_TRIPS = 300     # mode "Prendre les oeufs" : nombre maximum d'allers-retours avant d'abandonner
 ROUTE_FILE = os.path.join(SCRIPT_DIR, "route_fetch_egg.json")
 RETURN_ROUTE_FILE = os.path.join(SCRIPT_DIR, "route_return.json")
 SCAN_TO_NAME = {72: "up", 80: "down", 75: "left", 77: "right",
@@ -377,12 +357,11 @@ RUNTIME = {"sound": SOUND_ENABLED, "hud": OVERLAY_ENABLED, "console": True, "qui
            "auto_iv": True, "egg_screen": True}
 
 EXPRESS_EXTRA_BACK = 1         # Breed express : Retour supplémentaire après IV_CLOSE_SEQUENCE (le contrôle finit sur la page Stats du dernier Pokémon : Stats>Résumé>Équipe>Menu>Jeu = 4 Retour avant Ctrl+R)
-EXPRESS_MAX_LOTS = 200        # garde-fou : arrêt après ce nombre de lots sans résultat (Breed express)
+EXPRESS_LIMIT_LOTS = False    # Breed express / shiny : True = s'arrêter après EXPRESS_MAX_LOTS lots sans résultat ; False = continuer jusqu'à trouver (case « Limiter » de l'onglet Règles)
+EXPRESS_MAX_LOTS = 200        # nombre de lots maximum quand EXPRESS_LIMIT_LOTS = True
 
 # ----- Attente intelligente après une touche (eggbot/movement.py) -----
 # Le bot regarde l'écran : dès qu'il a changé puis s'est stabilisé, il enchaîne.
-SMART_WAIT = True               # False = retour aux attentes fixes d'avant
-SMART_WAIT_MIN_PAUSE = 0.25     # seules les pauses d'au moins ça (s) sont intelligentes ; les pauses courtes (curseur) restent fixes
 SMART_WAIT_CEIL_FACTOR = 2.0    # plafond d'attente = pause x ce facteur quand l'écran bouge encore
 SMART_WAIT_FIRST = 0.08         # (s) avant le premier coup d'oeil à l'écran
 SMART_WAIT_POLL = 0.03          # (s) entre deux coups d'oeil
@@ -392,7 +371,7 @@ SMART_WAIT_STABLE_PX = 12       # en dessous de ça entre deux captures : « l'�
 SMART_WAIT_STABLE_N = 2         # nombre de captures stables d'affilée
 
 # ----- Cibles IV (Breed express) : règles « sexe + nombre d'IV à 31 » modifiables dans la fenêtre « Cibles IV » du menu -----
-IV_RULES_FILE = os.path.join(SCRIPT_DIR, "iv_rules.json")     # enregistrées ici ; sans règle, le Breed 6IV ne cherche que le 6 IV
+IV_RULES_FILE = os.path.join(SCRIPT_DIR, "iv_rules.json")     # enregistrées ici ; sans règle, le Breed express ne cherche que le 6 IV
 
 # ----- Shiny -----
 IV_CHECK_SHINY = True                    # False = ne pas lire l'étoile shiny pendant le contrôle des IV
@@ -406,9 +385,8 @@ EGG_COUNT_SCREEN = True
 PARTY_REGION = (0.0, 0.02, 0.34, 0.20)    # zone de la fenêtre (gauche, haut, droite, bas) où chercher le cadre de l'équipe
 PARTY_EGG_SCALE_RANGE = (0.5, 2.2)        # taille acceptée d'un oeuf (x ref.) ; la référence est la fenêtre de 1343 px de haut de ta capture
 
-# ----- Reset légendaire (eggbot/legend.py) -----
-# Boucle : séquence de touches devant le légendaire -> ouverture du résumé -> contrôle shiny / IV -> si rien d'intéressant : Retour x4,
-# RESET_KEY (reset du jeu), « y », pause, et on recommence. On s'arrête (sans fermer les menus) dès qu'un shiny / les IV voulus sont trouvés.
+# ----- Reset du jeu (eggbot/legend.py) : utilisé par la Chasse shiny légendaire, la Chasse herbes miel et le Breed express -----
+# RESET_KEY (Ctrl+R), « y », pause : le jeu recharge la dernière sauvegarde.
 RESET_KEY = "ctrl+r"                 # combinaison de reset, touches pressées SIMULTANÉMENT (séparées par « + »)
 RESET_INPUT = "attach"                 # comment envoyer Ctrl+R :
                                      #   "real"   = vraie saisie clavier : le jeu passe au premier plan le temps du reset (fiable, c'est ce qui marche) ;
@@ -420,44 +398,16 @@ RESET_RESTORE_FOCUS = True           # avec "real" : rend le focus à la fenêtr
 RESET_CONFIRM_KEY = "y"              # touche appuyée juste après le reset
 RESET_CONFIRM_DELAY = 1.0            # pause (s) entre le reset et « y »
 LEGEND_AFTER_RESET_WAIT = 4.0        # pause (s) après « y » : le temps que le jeu redémarre et que le perso soit jouable (à ajuster)
-LEGEND_START_DELAY = 3.0             # attente (s) avant la 1re tentative
-LEGEND_MAX_RESETS = 5000             # garde-fou : arrêt après ce nombre de tentatives
-LEGEND_QUESTION_WAIT = 4.0           # (s) avant le 1er Retour, le bot attend que la question « Give a nickname to the caught ... ? » soit affichée ; 0 = désactivé.
-                                     # Tant qu'elle est visible il n'appuie plus sur E (E = « Oui » = écran de renommage). Test : --legend-question-now
-LEGEND_QUESTION_TEMPLATE = "legend_nickname.png"   # texte « Give a nickname to the » (dans ./templates, fourni)
-LEGEND_QUESTION_REGION = (0.0, 0.74, 0.60, 0.98)   # zone de la boîte de dialogue (gauche, haut, droite, bas)
-LEGEND_QUESTION_CONF = 0.80          # confiance minimale pour reconnaître le texte
-LEGEND_BACK_KEY = "x"                # touche « Retour » utilisée par ce mode (indépendante de KEYS)
+LEGEND_START_DELAY = 3.0             # Chasse shiny légendaire : attente (s) avant la 1re tentative
+LEGEND_BACK_KEY = "x"                # touche « Retour » des modes avec reset (indépendante de KEYS)
 LEGEND_BACK_RETRIES = 1              # si l'écran ne réagit pas à un Retour (appui mangé), nombre de nouveaux essais (0 = jamais)
 LEGEND_BACK_CHANGE_WAIT = 0.9        # temps (s) laissé à l'écran pour réagir à un Retour avant de le considérer comme mangé
 LEGEND_BACK_HOLD = 0.15              # durée (s) pendant laquelle « x » est MAINTENUE à chaque Retour (le jeu ignore un appui trop bref). 0 = simple appui. Monte à 0.25 si des Retour sont encore ratés
-# (touche, pause en secondes APRÈS l'appui). « e » = KEYS["a"] (Parler), « x » = LEGEND_BACK_KEY (Retour).
-LEGEND_SEQUENCE = [
-    (KEYS["a"], 0.4), (KEYS["a"], 4.0),                      # E, E, puis temps d'attente
-    ("down", 0.4), (KEYS["a"], 0.4),                         # Bas, E
-    ("right", 0.4), (KEYS["a"], 0.4),                        # Droite, E
-    ("down", 0.4), ("down", 0.4),                            # Bas, Bas
-    (KEYS["a"], 0.4), (KEYS["a"], 0.5),                      # E, E, puis petite pause
-    (LEGEND_BACK_KEY, 0.8), (LEGEND_BACK_KEY, 0.6),                      # Retour, (pause : sinon le 2e Retour est mangé), Retour
-]
-LEGEND_OPEN_SEQUENCE = ["o", "right", "e", "e"]   # menu, Droite, E, E : 1re page du résumé du Pokémon (là où on cherche le shiny)
-LEGEND_CLOSE_SEQUENCE = [LEGEND_BACK_KEY] * 4            # Retour x4 si le Pokémon ne convient pas
 LEGEND_CLOSE_DELAY = 0.2                           # pause (s) entre deux Retour
-# Critères d'arrêt (l'un OU l'autre suffit) :
-LEGEND_STOP_ON_SHINY = True          # s'arrête si le Pokémon est shiny (image templates/iv_shiny.png nécessaire)
-LEGEND_IV_CHECK = True               # lit aussi les IV (touche Droite -> page Stats)
-# CHOISIR LES IV : mets ici les stats voulues à 31, ex. LEGEND_IV_STATS = ["PV", "Atq", "Vit"]  (il faut ALORS que ces 3 soient à 31).
-# Sans stats imposées, LEGEND_IV_MIN_PERFECT donne le nombre minimal de stats à 31 (6 = 6 IV parfaits, 5 = au moins 5, ...).
-# Aussi possible sans toucher au code : config.json -> {"LEGEND_IV_STATS": ["PV", "Atq", "Vit"]}
-LEGEND_IV_STATS = []                 # stats qui DOIVENT être à 31, parmi "PV", "Atq", "Déf", "A.Sp", "D.Sp", "Vit". Ex. ["PV", "Atq", "Vit"]. [] = pas de stats imposées
-LEGEND_IV_MIN_PERFECT = 6            # si LEGEND_IV_STATS est vide : nombre minimal de stats à 31 pour s'arrêter (6 = 6 IV, 0 = critère IV désactivé)
-LEGEND_SHINY_TEMPLATE = "iv_shiny.png"      # forme de l'étoile shiny (blanc sur noir), dans ./templates
-LEGEND_SHINY_REGION = (0.04, 0.10, 0.62, 0.42)   # zone (gauche, haut, droite, bas) de la 1re page du résumé où chercher l'icône. Voir : python egg_bot.py --legend-shiny-now
-LEGEND_SHINY_CONF = 0.72                    # confiance minimale pour reconnaître l'icône shiny
 
 # ----- Chasse shiny légendaire (eggbot/shinyhunt.py) -----
 # Boucle : E, E (combat) -> recherche de l'étoile jaune à côté du nom adverse -> si shiny : arrêt ; sinon RESET_KEY, « y », pause, on recommence.
-# La touche de reset, l'attente après reset et la vitesse des pauses sont ceux du mode Reset légendaire (onglet LÉGENDAIRE du menu).
+# La touche de reset, l'attente après reset et la vitesse des pauses sont réglables dans l'onglet Reset du HUD.
 SHUNT_SEQUENCE = [(KEYS["a"], 1.0), (KEYS["a"], 0.3)]   # (touche, pause en secondes APRÈS l'appui) pour lancer le combat
 SHUNT_STAR_TEMPLATE = "legend_star.png"   # forme de l'étoile de combat (blanc sur noir), dans ./templates (fournie)
 SHUNT_STAR_REGION = (0.0, 0.03, 0.46, 0.32)   # GRANDE zone (gauche, haut, droite, bas) où chercher l'étoile : tout le haut gauche (nom + niveau)
@@ -468,58 +418,11 @@ SHUNT_BATTLE_TIMEOUT = 15.0          # (s) temps max pour voir le menu de combat
 SHUNT_POLL = 0.15                    # (s) intervalle entre deux contrôles de l'écran
 SHUNT_MAX_RESETS = 20000             # garde-fou : arrêt après ce nombre de rencontres
 
-# ----- Chasse shiny herbes (eggbot/grasshunt.py) -----
-# Le bot marche UNIQUEMENT dans les herbes à étincelles (petites croix jaune pâle), et à chaque rencontre : étoile jaune à côté du nom adverse = arrêt ; sinon clic sur FUITE.
-# Les zones de combat (SHUNT_STAR_REGION, SHUNT_MENU_REGION, SHUNT_MENU_MIN, SHUNT_BATTLE_TIMEOUT, SHUNT_POLL) sont celles de la Chasse shiny légendaire.
-GRASS_TAP = 0.06                 # durée (s) de l'appui pour faire UN pas (test : python egg_bot.py --grass-step-test)
-GRASS_STEP_WAIT = 0.18           # pause (s) de DÉPART après chaque pas ; en mode rapide (GRASS_ADAPT_WAIT) le bot l'ajuste tout seul entre GRASS_STEP_WAIT_MIN et _MAX
-GRASS_START_DELAY = 3.0          # délai (s) avant le départ
-GRASS_MAX_ENCOUNTERS = 20000     # garde-fou : arrêt après ce nombre de rencontres
-GRASS_TILE_W = 112.0             # largeur d'une case à l'écran (px, pour une fenêtre de HAPPINESS_TILE_REF_H px de haut) : MESURÉE sur tes captures (pas 95 !)
-GRASS_TILE_H = 89.0              # hauteur d'une case au niveau du perso (la case est plus haute vers le bas de l'écran, voir GRASS_PERSPECTIVE)
-GRASS_PERSPECTIVE = 0.0003       # variation relative de la hauteur de case par pixel vertical (81 px en haut de l'écran -> 100 px en bas)
-GRASS_CELL_MIN_CROSSES = 2       # croix distinctes minimum pour qu'une case soit « étincelante » (une case en a ~4). 3 = plus strict, 1 = plus permissif
-GRASS_CROSS_OFFSET = (0.0, 0.10) # décalage des croix par rapport au centre de leur case, en cases (x, y) : mesuré, ne pas toucher sauf si --grass-now range les croix dans la mauvaise case
-GRASS_BURST = 1                  # captures successives à chaque décision (les croix ne clignotent pas : 1 suffit ; monte à 2-3 si certaines croix manquent)
-GRASS_BURST_GAP = 0.08           # (s) pause entre ces captures
-GRASS_MASK_WATER = True          # ignore l'eau (bleu dominant, animée en permanence) quand on compare deux captures pour savoir si le perso a avancé
-GRASS_SETTLE_MAX = 0.20          # (s) temps max pour que le pas se termine (image immobile) quand la 1re lecture tombe en plein défilement ; recapture toutes les ~30 ms (avant : attente fixe de 0,25 s)
+# ----- Combat des chasses : étoile shiny et fuite (eggbot/grasshunt.py, utilisé par la Chasse herbes miel) -----
+# Les zones de combat (SHUNT_STAR_REGION, SHUNT_MENU_REGION, SHUNT_MENU_MIN) sont celles de la Chasse shiny légendaire.
 GRASS_POLL = 0.05                # (s) intervalle de contrôle pendant l'intro du combat, la fuite et le retour sur la carte (0.15 avant : on perdait ~0,1 s à chaque étape)
 GRASS_STAR_WINDOW = 0.60         # (s) durée MINIMALE de recherche de l'étoile après l'apparition du menu de combat (en plus des GRASS_STAR_SAMPLES captures). Ne la baisse pas : un shiny raté est perdu
 GRASS_STAR_GAP = 0.10            # (s) entre deux captures pour chercher l'étoile (0.15 avant)
-GRASS_PROFILE = True             # affiche un chrono toutes les 25 rencontres : où passe le temps (marche / combat / fuite). False pour le masquer
-GRASS_FORGET_AFTER = 4          # une case bien visible SANS croix pendant ce nombre d'observations de suite est oubliée (le nuage d'étincelles s'est déplacé)
-GRASS_APPROACH_DIST = 5          # distance max (en cases) du nuage le plus proche pour aller le rejoindre quand il s'est déplacé ; plus loin = le bot s'arrête
-GRASS_APPROACH_MAX = 6           # pas AUTORISÉS dans l'herbe normale pour rejoindre le nuage (au début, ou quand il s'est déplacé en cours de chasse). 0 = jamais : le bot s'arrête s'il n'est pas sur les étincelles
-GRASS_PLAYER_POS = (0.50, 0.51)  # position du perso à l'écran (centre de la caméra), en fraction de la fenêtre
-GRASS_ROI = (0.04, 0.10, 0.83, 0.97)   # zone de jeu où chercher les croix (descend jusqu'en bas : le nuage dépasse souvent sous le perso ; exclut le HUD de droite)
-GRASS_IGNORE_BOXES = ((0.0, 0.0, 0.10, 0.20), (0.58, 0.93, 1.0, 1.0))   # zones d'interface ignorées (équipe en haut à gauche, boutons SAC/POKÉMON/MENU/AMIS en bas à droite)
-GRASS_HUE_MIN = 18               # teinte des croix d'étincelles (OpenCV 0-179) : jaune pâle ~ 28. L'éclairage change surtout la luminosité, peu la teinte
-GRASS_HUE_MAX = 38               # (la nuit la teinte peut dériver : élargis la plage si le test --grass-now ne voit rien)
-GRASS_SAT_MIN = 30               # saturation des croix (0-255) : exclut le blanc / beige (routes, murs)
-GRASS_SAT_MAX = 150              # ... et le jaune vif (étoile shiny, textes)
-GRASS_SPARKLE_RG_MAX = 30        # écart max rouge/vert d'une croix : ~5 le jour, ~15 au crépuscule (bras jaune-orangé) ; 14 faisait rater les croix du soir
-GRASS_SPARKLE_SAT_MAX = 45        # % : une croix est PÂLE (max-min <= 45 % du max) ; jour ~30 %, soir ~37 %, nuit ~7 % (herbe, perso, route colorée : > 60 %)
-GRASS_SPARKLE_BLUE_MAX = 85      # bleu - rouge max : la nuit les croix sont blanc-bleuté (jusqu'à ~ +80 quand elles s'estompent)
-GRASS_SPARKLE_VMIN = 130         # clarté minimale (rouge ET vert, 0-255) d'une croix : mesuré jour 236/231, nuit 220/218 ; baisse-la seulement si les croix de l'aube/crépuscule manquent
-GRASS_SPARKLE_CONTRAST = 50      # une croix doit dépasser son voisinage d'au moins cette valeur (les croix sont fines et brillantes sur du vert)
-GRASS_SPARKLE_MIN_COUNT = 3      # nombre minimal de croix (environ) pour reconnaître un nuage d'étincelles
-GRASS_TILE_CORE = 0.30           # (mesuré sur ta capture : case à étincelles = 10-22 %, herbe normale = 0 %, case de bord = 3-8 %)
-                                 # le bot mesure les étincelles dans un carré de ±GRASS_TILE_CORE case autour du CENTRE de la case de destination
-GRASS_TILE_MIN_PCT = 8.0         # % minimal de ce carré couvert d'étincelles pour autoriser le pas (monte si le bot entre dans les herbes d'à côté ; baisse s'il hésite trop)
-GRASS_MEMORY = 0.95               # mémoire des étincelles d'une capture à l'autre (0 = aucune ; 0.6 = ~2 captures) : les croix clignotent
-GRASS_SPARKLE_RGB = (255, 242, 158)   # (plus utilisé : remplacé par la teinte / saturation / contraste ci-dessus)
-GRASS_SPARKLE_TOL = 12                # (plus utilisé)
-GRASS_PATCH_MAX_TILES = 5.0           # (plus utilisé : plus de rectangle mémorisé)
-GRASS_FAST_STEPS = True          # pas rapides : vérifiés avec les croix d'étincelles (pas avec la comparaison d'images, trompée par le filtre brumeux fixe). False = ancien mode
-GRASS_ADAPT_WAIT = True          # l'attente après chaque pas se règle toute seule (monte si la lecture tombe en plein défilement, descend si ce n'est jamais le cas)
-GRASS_STEP_WAIT_MIN = 0.10       # (s) attente minimale que l'ajustement automatique peut atteindre
-GRASS_STEP_WAIT_MAX = 0.40       # (s) attente maximale
-GRASS_OVERWORLD_EVERY = 3        # vérifie que la carte est affichée (équipe en haut à gauche) tous les N pas seulement (le combat est, lui, vérifié à chaque pas)
-GRASS_VERTICAL_BIAS = 0.45       # chance de tenter une case DÉDUITE (haut / bas, cachée par le sprite) quand une case vue est aussi possible ; 0 = jamais, 1 = toujours
-GRASS_KEEP_DIRECTION = 0.45      # chance de continuer dans la même direction (plus bas = plus de zigzags, donc plus de haut / bas)
-GRASS_LOST_LIMIT = 12            # nombre de contrôles sans aucune étincelle en vue avant l'arrêt
-GRASS_MOVE_THRESH = 2.0          # variation d'image minimale pour considérer que le perso a bougé (détection d'obstacle)
 GRASS_FLEE_BUTTON = (0.696, 0.92)      # centre du bouton FUITE (fraction de la fenêtre)
 GRASS_FLEE_METHODS = ("post", "real")  # "post" = clic par messages Windows (sans focus), "real" = vrai clic souris (jeu mis au premier plan un instant)
 GRASS_FLEE_KEYS = []             # alternative au clic : [(touche, pause), ...] pour atteindre FUITE au clavier, ex. [("down", 0.2), ("e", 0.5)]
@@ -529,7 +432,7 @@ GRASS_STAR_SAMPLES = 3           # captures successives pour chercher l'étoile 
 
 # ----- Chasse herbes miel (eggbot/honeyhunt.py) -----
 # Le perso reste IMMOBILE. Chaque rencontre : I (inventaire), E (choisir le miel), E (confirmer) -> le combat démarre -> étoile jaune à côté du nom adverse = arrêt ;
-# sinon clic sur FUITE (mêmes réglages que la Chasse shiny herbes : GRASS_FLEE_BUTTON, GRASS_FLEE_METHODS, GRASS_FLEE_KEYS...) puis on recommence I, E, E.
+# sinon clic sur FUITE (réglages GRASS_FLEE_BUTTON, GRASS_FLEE_METHODS, GRASS_FLEE_KEYS... ci-dessus) puis on recommence I, E, E.
 # Les zones de combat (SHUNT_STAR_REGION, SHUNT_MENU_REGION, SHUNT_MENU_MIN, SHUNT_POLL) sont celles de la Chasse shiny légendaire.
 HONEY_START_DELAY = 3.0          # délai (s) avant le départ
 HONEY_MAX_ENCOUNTERS = 20000     # garde-fou : arrêt après ce nombre de rencontres
@@ -613,8 +516,7 @@ DEFAULTS = {k: globals()[k] for k in _RECOMPUTE_OK}      # valeurs d'origine (av
 for _k, _v in _O.items():
     if _k in _RECOMPUTE_OK:
         globals()[_k] = _v
-    else:
-        print(f"(config.json : réglage inconnu '{_k}')")
+    elif _k in _read_json("config.json"):          # réglage tapé à la main et inconnu : on le signale.
+        print(f"(config.json : réglage inconnu '{_k}')")      # (live_settings.json : un ancien réglage du HUD supprimé est ignoré sans rien dire)
 SEARCH_DIRECTION = OPPOSITE[HOME_DIRECTION]
-HATCH_ONLY_COUNT = EGGS_PER_BATCH
 RUNTIME["sound"], RUNTIME["hud"], RUNTIME["iv_hud"] = SOUND_ENABLED, OVERLAY_ENABLED, IV_HUD_ENABLED

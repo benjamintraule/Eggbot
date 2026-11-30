@@ -96,11 +96,6 @@ def reset(cw: Optional[int] = None, ch: Optional[int] = None) -> None:
         _save()
 
 
-def last_result():
-    """Dernière mesure (pour l'affichage) : {"name", "scale", "score", "factor"} ou None."""
-    return _state["last"]
-
-
 # ---------------------------------------------------------------- mesure
 def _tpl(name: str) -> Optional[np.ndarray]:
     path = os.path.join(C.TEMPLATES_DIR, name)

@@ -12,7 +12,6 @@ Utilisation :
     python egg_bot.py              -> HUD « barre » au-dessus du jeu : Breed express, Breed shiny, Légendaire, Herbes miel, Achat miel, Bonheur,
                                       vitesse du jeu, et Outils (tests, calibrations, options, thèmes).
                                       Tous les tests ci-dessous se lancent AUSSI d'un clic dans Outils : plus besoin d'ouvrir une console.
-                                      (MENU_ENABLED = False dans eggbot/config.py : lance directement Breed total.)
     python egg_bot.py --scale-check -> vérifie que le jeu est vu à la bonne échelle (près de la pension) et la corrige tout seul si besoin
     python egg_bot.py --scale-reset -> efface la correction d'échelle mémorisée (autoscale.json) ; elle sera re-mesurée automatiquement
     python egg_bot.py --selftest   -> vérifie la capture d'écran et la réception des touches en arrière-plan
@@ -26,14 +25,14 @@ Utilisation :
     (en fin de lot, le contrôle des IV est automatique : touches o, droite, E, E, droite, puis Bas entre chaque Pokémon, puis Retour x4)
     python egg_bot.py --where | --capture-man normal|aside | --calibrate ride|ride_aside|egg <direction> | --record | --record-return
 
-Arrêt d'urgence : F12 (ou souris dans un coin de l'écran).  Pause / Reprise : bouton du menu ou F7.  Relance : F10.
+Arrêt d'urgence : F12 (ou souris dans un coin de l'écran).  Pause / Reprise : bouton du HUD ou F7.  F10 : enregistrement d'un trajet (Outils > Calibrer).
 Réglages : eggbot/config.py, ou un fichier config.json à côté de ce script (ex. {"GAME_SPEED": 3}).
 Journaux : ./logs/   Captures d'erreur : ./debug/
 
 Templates à capturer dans ./templates :
     hatch_text.png    : le texte de la boîte "Oh !", recadré serré.
     iv_parfait.png, iv_page.png : fournies (contrôle des IV).
-    iv_shiny.png      : forme de l'étoile shiny (déjà fournie ; utilisée aussi par le mode Reset légendaire).
+    iv_shiny.png      : forme de l'étoile shiny (déjà fournie).
 """
 import os
 import sys
@@ -72,17 +71,15 @@ def _mod(name: str):
     return importlib.import_module("eggbot." + name)
 
 
-# mode -> fonction qui le lance (chargement paresseux). count = nombre choisi dans le HUD ; first_run = 1er lancement du Breed total
+# mode -> fonction qui le lance (chargement paresseux). count = nombre choisi dans le HUD (Bonheur : dizaines de points)
 RUNNERS = {
-    "hatch": lambda count, first_run: _mod("session").hatch_only(count),
-    "iv": lambda count, first_run: _mod("session").check_iv_only(),
-    "happy": lambda count, first_run: _mod("session").happiness_mode(count),
-    "express": lambda count, first_run: _mod("session").express_mode(),
-    "shinyexp": lambda count, first_run: _mod("session").express_mode(shiny_only=True),
-    "shinyhunt": lambda count, first_run: _mod("shinyhunt").run(),
-    "honey": lambda count, first_run: _mod("honeyhunt").run(),
-    "buyhoney": lambda count, first_run: _mod("buyhoney").run(),
-    "full": lambda count, first_run: _mod("session").main(first_run=first_run),     # plus dans le HUD : sert seulement si le HUD est désactivé (MENU_ENABLED = False)
+    "iv": lambda count: _mod("session").check_iv_only(),
+    "happy": lambda count: _mod("session").happiness_mode(count),
+    "express": lambda count: _mod("session").express_mode(),
+    "shinyexp": lambda count: _mod("session").express_mode(shiny_only=True),
+    "shinyhunt": lambda count: _mod("shinyhunt").run(),
+    "honey": lambda count: _mod("honeyhunt").run(),
+    "buyhoney": lambda count: _mod("buyhoney").run(),
 }
 
 
@@ -110,13 +107,6 @@ def _where() -> None:
                        f"Monsieur NON vu (meilleur score {_score:.2f} < {MAN_CONF:.2f}) : place-toi près de lui, jeu visible, sans menu")
 
 
-def _record(path_name: str, from_home: bool, lines):
-    def run() -> None:
-        record_with_text(globals()[path_name], from_home, lines)
-        print("Trajet enregistré.")
-    return run
-
-
 # id (voir modes.TOOLS) -> fonction à lancer. Chacune écrit ses résultats avec print() : le HUD les affiche dans le cadre RÉSULTAT.
 TOOL_FUNCS = {
     "t_selftest": lambda: _mod("selftest").run(),
@@ -139,7 +129,7 @@ def _tool_runner(tool_id: str):
     """Fait tourner un test comme un mode : l'état du HUD passe à « en cours » puis « terminé »."""
     title = modes.TOOLS[tool_id][0]
 
-    def run(count: int, first_run: bool) -> None:
+    def run(count: int) -> None:
         ui_set(state="run", title=title, label="", value=0, total=None, action="")
         TOOL_FUNCS[tool_id]()
         ui_set(state="done", title=title + " : terminé", action="")
@@ -157,28 +147,6 @@ def check_environment() -> None:
             raise SystemExit("Capture inutilisable : " + msg)
         log(msg)
     check_window_size()
-
-
-def record_with_text(path: str, from_home: bool, lines) -> None:
-    """record_route avec des consignes adaptées : les textes d'origine parlent du monsieur, ce qui prête à confusion.
-    Le trajet est écrit dans `path` uniquement (jamais dans route_fetch_egg.json)."""
-    from eggbot import routes
-    original = routes.print
-
-    def filtered(*args, **kwargs):               # on masque les 4 consignes « monsieur » d'origine
-        text = " ".join(str(a) for a in args)
-        if text[:3] in ("1. ", "2. ", "3. ", "4. "):
-            return
-        original(*args, **kwargs)
-
-    print(f"Ce trajet sera enregistré dans : {os.path.basename(path)}  (ton trajet du monsieur n'est pas touché)")
-    for line in lines:
-        print(line)
-    routes.print = filtered
-    try:
-        record_route(path, from_home=from_home)
-    finally:
-        routes.print = original
 
 
 def run_utility() -> None:
@@ -221,7 +189,7 @@ def run_utility() -> None:
         calibrate(args[0], args[1] if len(args) > 1 else None)
 
 
-def run_mode(mode: str, count: int, first_run: bool) -> None:
+def run_mode(mode: str, count: int) -> None:
     runner = RUNNERS.get(mode)
     if runner is None:
         raise SystemExit(f"Mode inconnu : {mode!r} (egg_bot.py et eggbot/modes.py ne sont pas à la même version ?). Je ne lance rien.")
@@ -234,7 +202,7 @@ def run_mode(mode: str, count: int, first_run: bool) -> None:
             _mod("speedread").sync(lambda m: ui_set(action=m))   # le sélecteur x1..x4 se règle sur le badge du jeu (inchangé si illisible)
         if SPEED_WATCH and not modes.is_tool(mode):              # puis il suit les changements de vitesse faits dans le jeu pendant le mode
             _mod("speedread").start_watch()
-        runner(count, first_run)
+        runner(count)
     finally:
         if SPEED_WATCH:
             try:
@@ -267,26 +235,25 @@ def main() -> None:
             _mod("updater").check_async()      # nouvelle version sur GitHub ? (en arrière-plan, silencieux si rien / pas d'internet)
         except Exception as _e:
             log(f"Mise à jour : vérification impossible ({_e!r})")
-    first_run = True
     menu = None
-    if MENU_ENABLED and not utility:
+    if not utility:
         try:
-            menu = ModeMenu(HATCH_ONLY_COUNT)
-        except Exception as _e:
-            print(f"(Menu indisponible : {_e} -> je lance Breed total)")
-        if menu is not None and HIDE_CONSOLE:
+            menu = ModeMenu(HUD_DEFAULT_COUNT)
+        except Exception as _e:                      # sans HUD, aucun mode ne peut être choisi : on le dit clairement au lieu de lancer un mode au hasard
+            _fatal(f"Le HUD n'a pas pu s'ouvrir ({_e}) : impossible de choisir un mode. Voir logs\\crash.txt ; les tests restent lançables "
+                   f"en console (python egg_bot.py --selftest, --iv-now...).")
+            return
+        if HIDE_CONSOLE:
             hide_console_later()
     while True:
         reason = "terminé"
         try:
             if utility:
                 run_utility()
-            elif menu is not None:
-                print("Choisis un mode dans le menu (onglet ÉLEVAGE, CHASSE ou TEST/OUTILS).")
-                mode, count = menu.choose()
-                run_mode(mode, count, True)
             else:
-                run_mode("full", 0, first_run)
+                print("Choisis un mode dans la barre du HUD (ou un test dans Outils).")
+                mode, count = menu.choose()
+                run_mode(mode, count)
         except SystemExit as e:
             reason = f"arrêt : {e}"
             print("\nArrêt :", e)
@@ -325,14 +292,6 @@ def main() -> None:
             if sys.stdin is not None:
                 input("\nAppuie sur Entrée pour fermer...")
             break
-        if menu is not None:
-            continue
-        try:
-            from eggbot.session import wait_for_key
-            wait_for_key(RESTART_KEY, f"\nBot arrêté. {RESTART_KEY.upper()} pour relancer (ou ferme la fenêtre).")
-        except KeyboardInterrupt:
-            break
-        first_run = False
 
 
 def _fatal(text: str) -> None:

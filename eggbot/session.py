@@ -1,17 +1,15 @@
-"""Boucle principale : allers-retours, éclosions, modes Breed total / Éclore / Prendre les oeufs."""
+"""Boucle principale : allers-retours, éclosions, modes Breed express (et shiny express), Bonheur, Check IV."""
 import math
-import os
 import threading
 import time
 
 import cv2
-import keyboard
 import numpy as np
 
 from . import layout
 from .config import *      # noqa: F401,F403
 from .logger import bump, log, notify
-from .movement import (fetch_egg, fetch_egg_or_stop, finish_hatch, go_back_to_start, realign_to_start,
+from .movement import (fetch_egg, fetch_egg_or_stop, finish_hatch, realign_to_start,
                        return_to_start_or_stop)
 from .ui import print, ui_eggs, ui_party, ui_set      # noqa: A004
 from .vision import (_man_roi, aside_enabled, egg_waiting, load_targets, man_scores_gray, man_state_scores, see,
@@ -19,7 +17,7 @@ from .vision import (_man_roi, aside_enabled, egg_waiting, load_targets, man_sco
 from .vision import LAST_LOC, locate_man_aside, man_quick_error
 from . import hudshiny, ivcheck, legend, party, targets
 from . import movement as _movement
-from .winio import _stop_flag, _waiting, check_stop, grab_window, hold
+from .winio import check_stop, grab_window, hold
 
 # Détection d'un blocage (arbre, mur) pendant une montée : l'écran ne défile plus alors que la flèche est tenue (réglages dans config.py).
 STUCK_DETECT = globals().get("STUCK_DETECT", True)
@@ -54,10 +52,10 @@ _egg_seen_pos = None          # (x, y) du monsieur au moment où il a été vu a
 _unarmed_trips = 0          # allers-retours faits depuis le dernier oeuf pris sans avoir revu le monsieur « normal »
 _need_normal = False        # après un oeuf pris : tant que le monsieur n'a pas été revu « à sa place normale » (sprite rafraîchi), on ne déclenche pas
 _trips_before_check = 0     # allers-retours qu'il reste à faire avant de re-regarder le monsieur (après un oeuf pris)
-_cur_batch = 0              # numéro du lot en cours (0 = hors Breed total)
+_cur_batch = 0              # numéro du lot en cours (0 = hors Breed express)
 _express_active = False     # True pendant le Breed express / shiny express : jamais de pause « range tes Pokémon » (le reset s'en charge)
 _lot_hatched = 0            # éclosions faites dans le lot en cours
-# Barre « Breed total » du HUD : une série = récupérer EGGS_TARGET oeufs puis les faire éclore (5 + 5 = 10 étapes de 10 %).
+# Barre de progression du Breed express : une série = récupérer EGGS_TARGET oeufs puis les faire éclore (5 + 5 = 10 étapes de 10 %).
 GLOBAL_BAR_PER_CYCLE = True  # False = la barre couvre tout le lot (récupérations + éclosions de EGGS_PER_BATCH oeufs)
 _cycle_size = 1             # oeufs de la série en cours
 _cycle_base = 0             # éclosions déjà faites quand la série a commencé
@@ -150,7 +148,6 @@ def _footer() -> str:
     return f"Équipe : {eggs_in_party} oeuf(s){slots}"
 
 
-
 def _new_cycle(force: bool = False) -> None:
     """Démarre une nouvelle série pour la barre globale (remise à zéro). force=True : début du lot."""
     global _cycle_size, _cycle_base, _cycle_taken, _cycle_no
@@ -235,17 +232,17 @@ def _global_value() -> int:
 def _global_label(batch: int) -> str:
     n_series = -(-EGGS_PER_BATCH // max(1, EGGS_TARGET))
     if GLOBAL_BAR_PER_CYCLE and aside_enabled() and n_series > 1:
-        return f"Breed total · lot {batch} · série {min(_cycle_no, n_series)}/{n_series}"
-    return f"Breed total · lot {batch}"
+        return f"Breed express · lot {batch} · série {min(_cycle_no, n_series)}/{n_series}"
+    return f"Breed express · lot {batch}"
 
 
 def _ui_global(**kw) -> None:
-    """Barre « Breed total » : récupération des oeufs + éclosions de la série = complétion globale."""
+    """Barre du Breed express : récupération des oeufs + éclosions de la série = complétion globale."""
     ui_set(value=_global_value(), total=2 * _cycle_size, **kw)
 
 
 def _eggs_ui(collecting: bool) -> None:
-    """Carte « Récupération des oeufs » / « Éclosions » du HUD (Breed total). Elle se remplit pendant la prise des oeufs ;
+    """Carte « Récupération des oeufs » / « Éclosions » du HUD (Breed express). Elle se remplit pendant la prise des oeufs ;
     dès que l'équipe est pleine elle repasse à zéro et compte les éclosions. Sans images du monsieur, pas de phase :
     le HUD revient à l'affichage simple."""
     _show_party()
@@ -582,6 +579,13 @@ def _confirm_and_take_egg() -> str:
     return "taken" if fetch_egg() else "failed"
 
 
+def _phase_title(collect: bool) -> None:
+    """Titre du HUD selon ce que le bot fait VRAIMENT : dès que l'équipe a tous ses oeufs, il passe à « Éclosion en cours »
+    (avant, il restait sur « Récupération des oeufs » / « Recherche du monsieur » jusqu'à la 1re éclosion)."""
+    still_collecting = collect and aside_enabled() and eggs_in_party < _egg_goal() and not _party_full()
+    ui_set(title="Récupération des oeufs" if still_collecting else "Éclosion en cours")
+
+
 def ride_until_hatch(collect: bool = True, resync: bool = True) -> None:
     """Allers-retours jusqu'à l'éclosion. Quand il manque des oeufs, le monsieur est surveillé PENDANT les allers-retours
     (toute la hauteur du jeu) : le bot ne revient au point de départ que lorsqu'il le voit avec un oeuf.
@@ -595,6 +599,7 @@ def ride_until_hatch(collect: bool = True, resync: bool = True) -> None:
     every = 1 if resync else max(0, int(globals().get("HATCH_PHASE_RESYNC_EVERY", 4)))
     while not see(HATCH_TEMPLATE):
         check_stop()
+        _phase_title(collect)                          # « Récupération des oeufs » tant qu'il en manque, sinon « Éclosion en cours » (à chaque tour)
         can_check = collect and aside_enabled() and eggs_in_party < _egg_goal() and fails < 2
         if can_check and _trips_before_check > 0:
             print(f"(encore {_trips_before_check} aller-retour avant de re-regarder le monsieur)")
@@ -656,25 +661,6 @@ def ride_until_hatch(collect: bool = True, resync: bool = True) -> None:
     return "hatch"
 
 
-
-def wait_for_key(key: str, message: str, stop_key: str = None) -> None:
-    """Attend un appui sur 'key'."""
-    print(message)
-    _waiting.set()            # entre deux lots le bot attend déjà l'utilisateur : le bouton Pause est alors inactif
-    try:
-        while keyboard.is_pressed(key):
-            time.sleep(0.05)
-        while not keyboard.is_pressed(key):
-            if stop_key and (keyboard.is_pressed(stop_key) or _stop_flag.is_set()):
-                raise SystemExit("Arrêt demandé.")
-            time.sleep(0.05)
-        while keyboard.is_pressed(key):
-            time.sleep(0.05)
-    finally:
-        _waiting.clear()
-
-
-
 def ask_eggs(default: int) -> int:
     """Demande combien d'oeufs il y a dans l'équipe."""
     if not ASK_EGGS:
@@ -684,7 +670,6 @@ def ask_eggs(default: int) -> int:
         return int(raw) if raw else default
     except ValueError:
         return default
-
 
 
 def _check_egg_at_start() -> None:
@@ -713,24 +698,8 @@ def _trips_set_refresh() -> None:
     _egg_taken_rearm()
 
 
-def _wait_party_sorted() -> None:
-    """Équipe pleine de Pokémon éclos (plus aucune place pour un oeuf) au milieu d'un lot : on se replace, on attend que tu les ranges (F10)."""
-    global hatched_in_party
-    print(f"\nL'équipe est pleine de Pokémon éclos ({hatched_in_party}) : aucune place pour un nouvel oeuf.")
-    log(f"Équipe pleine de Pokémon éclos ({hatched_in_party}) : pause pour les ranger")
-    go_back_to_start()
-    ui_set(state="pause", title="Équipe pleine : range les Pokémon éclos")
-    notify("alert")
-    wait_for_key(RESTART_KEY, f"Range les Pokémon éclos, puis {RESTART_KEY.upper()} pour reprendre.", stop_key=STOP_KEY)
-    hatched_in_party = 0
-    ui_set(state="run", title="Reprise...", footer=_footer())
-    time.sleep(RESTART_DELAY)
-    _sync_eggs("après rangement")
-    _check_egg_at_start()
-
-
 def _run_batch(batch: int) -> None:
-    """Un lot complet : récupération des oeufs + éclosions (EGGS_PER_BATCH). Utilisé par Breed total et Breed 6IV."""
+    """Un lot complet du Breed express : récupération des oeufs + éclosions (EGGS_PER_BATCH)."""
     global eggs_in_party, _cur_batch, _lot_hatched, _cycle_taken, hatched_in_party
     _cur_batch = batch
     hatched = 0
@@ -739,12 +708,10 @@ def _run_batch(batch: int) -> None:
     _new_cycle(force=True)
     collecting = True
     while hatched < EGGS_PER_BATCH:
-        if eggs_in_party <= 0 and _party_room() <= 0:       # équipe pleine de Pokémon éclos : aucune place pour un oeuf, on attend que tu les ranges
-            if _express_active:                              # Breed express : pas de pause (comportement du vieux Breed total) -> on passe directement au contrôle
-                log(f"Breed express : plus d'oeuf et équipe pleine d'éclos ({hatched_in_party}) après {hatched}/{EGGS_PER_BATCH} éclosions -> contrôle des IV")
-                print("Plus aucun oeuf à faire éclore et plus de place : je passe au contrôle.")
-                break
-            _wait_party_sorted()
+        if eggs_in_party <= 0 and _party_room() <= 0:       # équipe pleine de Pokémon éclos : plus de place pour un oeuf -> on passe directement au contrôle
+            log(f"Breed express : plus d'oeuf et équipe pleine d'éclos ({hatched_in_party}) après {hatched}/{EGGS_PER_BATCH} éclosions -> contrôle des IV")
+            print("Plus aucun oeuf à faire éclore et plus de place : je passe au contrôle.")
+            break
         if collecting and (eggs_in_party >= _egg_goal() or _party_full()):
             collecting = False
             print(f"\nÉquipe pleine ({_slots_used()}/{_party_size()} places, dont {eggs_in_party} oeuf(s)) : je ne prends plus d'oeufs, "
@@ -775,6 +742,7 @@ def _run_batch(batch: int) -> None:
             collecting = False
             print(f"\nÉquipe pleine ({_slots_used()}/{_party_size()} places) : plus besoin de regarder le monsieur, "
                   f"j'enchaîne les éclosions.")
+            ui_set(title="Éclosion en cours")
         _ui_global(footer=_footer())
         _eggs_ui(collecting)
         if aside_enabled():
@@ -796,70 +764,6 @@ def _run_batch(batch: int) -> None:
     ui_set(value=2 * _cycle_size, total=2 * _cycle_size, footer=_footer())
 
 
-def main(first_run: bool = True) -> None:
-    global eggs_in_party, _trips_before_check, _cur_batch, _lot_hatched, _cycle_taken, _need_normal, hatched_in_party
-    _trips_before_check = 0
-    _need_normal = False
-    hatched_in_party = int(globals().get("PARTY_HATCHED_AT_START", 0))
-    eggs_in_party = ask_eggs(EGGS_IN_PARTY_AT_START)
-    _lot_hatched = 0
-    _new_cycle(force=True)
-    ui_set(state="run", title="Breed total", label="Breed total", value=0, total=2 * EGGS_PER_BATCH, footer="",
-           show_count=False, mirror=False, steps_per_egg=2)
-    _eggs_ui(True)
-    if not aside_enabled():
-        print("(Images du monsieur manquantes : je prends un seul oeuf après chaque éclosion, comme avant.)")
-        if eggs_in_party <= 0 and not FETCH_EGG_AT_START:
-            raise SystemExit(
-                "Sans oeuf dans l'équipe et sans images du monsieur, je roulerais sans fin.\n"
-                "  -> Capture-les : python egg_bot.py --capture-man normal   puis   --capture-man aside\n"
-                "  -> ou, si le monsieur a déjà un oeuf à donner, mets FETCH_EGG_AT_START = True.")
-    if first_run:
-        print("Démarrage dans 5 secondes... clique sur la fenêtre du jeu.")
-        time.sleep(5)
-    else:
-        print(f"Relance dans {RESTART_DELAY:.0f} secondes...")
-        time.sleep(RESTART_DELAY)
-
-    if FETCH_EGG_AT_START and _can_take_more():
-        print("Je commence par aller chercher un oeuf...")
-        fetch_egg_or_stop()
-        eggs_in_party += _got()
-        _eggs_ui(True)
-    _check_egg_at_start()
-
-    for batch in range(1, MAX_BATCHES + 1):
-        _run_batch(batch)
-
-        # Fin du lot : retour au point de départ des allers-retours
-        go_back_to_start()
-        check_ivs()                                   # ouvre les résumés, lit les IV, affiche « 6 IV TROUVÉ » ou non dans le HUD
-
-        ui_set(state="pause", title=f"Lot {batch} terminé")
-        notify("done")
-        wait_for_key(RESTART_KEY, f"Trie tes Pokémon, puis {RESTART_KEY.upper()} pour reprendre.", stop_key=STOP_KEY)
-        eggs_in_party = ask_eggs(eggs_in_party)
-        hatched_in_party = 0                          # tu as trié tes Pokémon : plus de Pokémon éclos dans l'équipe
-        print(f"Reprise dans {RESTART_DELAY:.0f} secondes : remonte sur le vélo.")
-        ui_set(state="run", title="Reprise...", value=0, footer=_footer(), ivs=None, iv_head=None)
-        time.sleep(RESTART_DELAY)
-        _check_egg_at_start()
-
-
-
-def check_ivs(count: int = None) -> None:
-    """Contrôle des IV (6 IV ?) : un souci de lecture ne doit jamais faire planter le bot ; Stop reste prioritaire."""
-    try:
-        ivcheck.run_after_batch(count)
-    except SystemExit:
-        raise
-    except Exception as e:
-        bump("errors")
-        print(f"Contrôle des IV impossible : {e!r}")
-        log(f"Contrôle des IV : erreur {e!r}")
-        ui_set(iv_head=("erreur de lecture", "error"))
-
-
 def check_iv_only() -> None:
     """Bouton « Check IV » : lit les IV et le sexe des Pokémon de l'équipe, sans rien faire éclore."""
     ui_set(state="run", title="Check IV", ivs=None, iv_head=None, phase=None, p_total=None, footer="")
@@ -874,107 +778,6 @@ def check_iv_only() -> None:
         print(f"Check IV impossible : {e!r}")
         ui_set(iv_head=("erreur de lecture", "error"))
     ui_set(state="done", title="Check IV terminé")
-    notify("done")
-
-
-def hatch_only(count: int) -> None:
-    """Mode "Éclore seulement"."""
-    global eggs_in_party, _cur_batch
-    _cur_batch = 0
-    eggs_in_party = count
-    ui_set(state="run", title="Éclosion seulement", label="Éclosions", value=0, total=count, footer=_footer(),
-           phase=None, p_total=None, mirror=True, show_count=True, steps_per_egg=1)
-    print(f"Démarrage dans {HATCH_ONLY_START_DELAY:.0f} secondes...")
-    time.sleep(HATCH_ONLY_START_DELAY)
-    real = _sync_eggs("début des éclosions")
-    if real is not None and real < count:                 # moins d'oeufs dans l'équipe que demandé : on ne roule pas dans le vide
-        print(f"Il n'y a que {real} oeuf(s) dans l'équipe (demandé : {count}) : je fais éclore {real} oeuf(s).")
-        count = real
-        ui_set(total=max(1, count))
-    done = 0
-    for i in range(1, count + 1):
-        check_stop()
-        print(f"Éclosion {i}/{count}")
-        if ride_until_hatch(collect=False) == "resync":   # l'écran ne montre plus aucun oeuf : fin
-            print("Plus aucun oeuf dans l'équipe : j'arrête les éclosions.")
-            break
-        finish_hatch()
-        bump("hatched")
-        log(f"Éclosion {i}/{count}")
-        eggs_in_party = max(0, eggs_in_party - 1)
-        done = i
-        ui_set(value=i, footer=_footer())
-    print(f"\n=== {done} éclosion(s) terminée(s) ===")
-    if done:
-        go_back_to_start(strict=False)
-        check_ivs(min(done, IV_CHECK_COUNT))
-    ui_set(state="done", title="Éclosions terminées" if done else "Aucun oeuf à faire éclore")
-    notify("done")
-
-
-
-def collect_only(count: int) -> None:
-    """Mode "Prendre les oeufs" : fait les allers-retours et prend les oeufs du monsieur dès qu'il en a un,
-    sans faire éclore (arrêt quand 'count' oeufs sont pris). Se lance depuis le point de départ des allers-retours."""
-    if not aside_enabled():
-        raise SystemExit("Images du monsieur manquantes : capture-les avec --capture-man normal puis --capture-man aside.")
-    ui_set(state="run", title="Prise des oeufs", label="Oeufs pris", value=0, total=count, footer="Aller-retour : 0",
-           phase=None, p_total=None, mirror=True, show_count=True, steps_per_egg=1)
-    print(f"Démarrage dans {HATCH_ONLY_START_DELAY:.0f} secondes...")
-    time.sleep(HATCH_ONLY_START_DELAY)
-    global _need_normal
-    _need_normal = False
-    taken, fails, trips, refresh = 0, 0, 0, 0
-    while taken < count:
-        check_stop()
-        outcome = None
-        if refresh <= 0 and not EGG_WATCH_WHILE_RIDING:        # ancien comportement : arrêt au point de départ à chaque tour
-            time.sleep(RIDE_SETTLE_SECONDS)
-            realign_to_start()
-            if egg_waiting():
-                print("Le monsieur a un oeuf : je le prends...")
-                outcome = "taken" if fetch_egg() else "failed"
-        if outcome is None:
-            trips += 1
-            if trips > COLLECT_MAX_TRIPS:
-                raise SystemExit(f"{COLLECT_MAX_TRIPS} allers-retours sans assez d'oeufs : j'arrête.")
-            print(f"Aller-retour {trips} (oeufs pris : {taken}/{count})")
-            ui_set(footer=f"Aller-retour : {trips}")
-            res = ride_round_trip(watch_egg=EGG_WATCH_WHILE_RIDING and refresh <= 0)
-            if res == "hatch":                  # un oeuf de l'équipe éclot pendant le trajet
-                finish_hatch()
-                bump("hatched")
-            elif res == "egg":
-                if EGG_TAKE_IMMEDIATELY:
-                    print("Oeuf repéré en roulant : je vais le prendre tout de suite...")
-                    outcome = _take_egg_now()
-                else:
-                    outcome = _confirm_and_take_egg()
-                if outcome == "none":
-                    refresh = 2                 # fausse alerte : un aller-retour sans surveiller
-                    outcome = None
-            if outcome is None:
-                refresh -= 1
-                continue
-        for _ in range(_movement.pop_hatch_on_way()):
-            bump("hatched")
-        if outcome == "taken":
-            got = _got()
-            taken += got
-            _bump_eggs(got)
-            fails = 0
-            _egg_taken_rearm()
-            refresh = 0 if EGG_ARM_ON_NORMAL else EGG_REFRESH_TRIPS
-            print(f"{got} oeuf{'s' if got > 1 else ''} reçu{'s' if got > 1 else ''} -> oeufs pris : {taken}/{count}")
-            ui_set(value=min(taken, count))
-            continue
-        fails += 1
-        print(f"Oeuf non pris (échec {fails}/3).")
-        return_to_start_or_stop()
-        if fails >= 3:
-            raise SystemExit("Impossible de prendre l'oeuf : j'arrête.")
-    print(f"\n=== {taken} oeuf(s) pris ===")
-    ui_set(state="done", title="Oeufs récupérés")
     notify("done")
 
 
@@ -1108,10 +911,9 @@ def happiness_mode(count: int) -> None:
     notify("done")
 
 
-
 def _reset_game() -> None:
     """Ctrl+R, « y », puis attente du redémarrage : le jeu revient à la dernière sauvegarde (point de départ des allers-retours).
-    Même séquence et mêmes réglages que le mode Reset légendaire (legend.py : press_combo(RESET_KEY), RESET_CONFIRM_DELAY, pause après « y »
+    Même séquence et mêmes réglages que la Chasse shiny légendaire (legend.py : press_combo(RESET_KEY), RESET_CONFIRM_DELAY, pause après « y »
     = réglage « attente après reset » de l'onglet LÉGENDAIRE, sinon LEGEND_AFTER_RESET_WAIT)."""
     try:
         st = legend.cfg.snapshot()
@@ -1125,7 +927,7 @@ def _reset_game() -> None:
 
 
 def _express_close_menus() -> None:
-    """Breed express : referme les menus du résumé avec la MÊME méthode que le Reset légendaire (Retour maintenu et vérifié à l'écran
+    """Breed express : referme les menus du résumé avec la MÊME méthode que les autres resets (Retour maintenu et vérifié à l'écran
     via legend._tap, mêmes pauses), puis rend la main : le reset (Ctrl+R, « y ») enchaîne tout de suite derrière. N'utilise que les
     fonctions de legend.py, sans les modifier."""
     try:
@@ -1149,7 +951,6 @@ def express_mode(shiny_only: bool = False) -> None:
     un shiny (si targets.stop_on_shiny) ou une cible est trouvé, ou au moindre doute (lecture IV / sexe incomplète)."""
     global eggs_in_party, _trips_before_check, _need_normal, hatched_in_party, _express_active
     count = IV_CHECK_COUNT or EGGS_PER_BATCH
-    max_lots = int(globals().get("EXPRESS_MAX_LOTS", 200))
     if not RESET_KEY:
         raise SystemExit("RESET_KEY est vide dans config.py : je ne lance rien.")
     print("Cible du Breed express : " + ("SHINY uniquement" if shiny_only else targets.describe()))
@@ -1166,14 +967,24 @@ def express_mode(shiny_only: bool = False) -> None:
 
     _express_active = True
     try:
-        _express_loop(shiny_only, count, max_lots, start_eggs, start_hatched)
+        _express_loop(shiny_only, count, start_eggs, start_hatched)
     finally:
         _express_active = False
 
 
-def _express_loop(shiny_only: bool, count: int, max_lots: int, start_eggs: int, start_hatched: int) -> None:
+def _express_limit():
+    """Nombre de lots maximum, ou None = pas de limite (case « Limiter le nombre de lots » de l'onglet Règles, relue à chaque lot)."""
+    return int(EXPRESS_MAX_LOTS) if EXPRESS_LIMIT_LOTS else None
+
+
+def _express_loop(shiny_only: bool, count: int, start_eggs: int, start_hatched: int) -> None:
     global eggs_in_party, _trips_before_check, _need_normal, hatched_in_party
-    for lot in range(1, max_lots + 1):
+    lot = 0
+    while True:
+        lot += 1
+        limit = _express_limit()
+        if limit is not None and lot > limit:
+            break
         _trips_before_check = 0
         _need_normal = False
         eggs_in_party, hatched_in_party = start_eggs, start_hatched
@@ -1183,7 +994,7 @@ def _express_loop(shiny_only: bool, count: int, max_lots: int, start_eggs: int, 
             eggs_in_party += _got()
         _check_egg_at_start()
         _run_batch(lot)
-        # volontairement PAS de go_back_to_start() : on contrôle les Pokémon sur place, puis le reset nous ramène à la sauvegarde
+        # volontairement PAS de retour au point de départ : on contrôle les Pokémon sur place, puis le reset nous ramène à la sauvegarde
         log(f"Breed express : lot {lot} terminé ({_lot_hatched} éclosions, {eggs_in_party} oeuf(s) restant, {hatched_in_party} éclos en équipe) -> contrôle sur place, PAS de retour au départ")
         time.sleep(float(globals().get("EXPRESS_SETTLE", 0.5)))
         if shiny_only:                               # Breed shiny express : on regarde seulement les étoiles de l'équipe (HUD en haut à gauche), AUCUN menu
@@ -1249,6 +1060,6 @@ def _express_loop(shiny_only: bool, count: int, max_lots: int, start_eggs: int, 
         _reset_game()
         bump("batches")
         ui_set(state="run", title="Nouveau lot...", value=0)
-    print(f"{max_lots} lots sans résultat : j'arrête.")
+    print(f"{lot - 1} lots sans résultat (limite cochée dans l'onglet Règles) : j'arrête.")
     ui_set(state="done", title="Limite de lots atteinte")
     notify("done")

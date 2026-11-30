@@ -49,12 +49,6 @@ def offset(box, ox: int, oy: int):
     return None if box is None else (box[0] + ox, box[1] + oy, box[2], box[3])
 
 
-def region_origin(shape, region):
-    """Coin haut-gauche (en pixels) d'une zone donnée en fractions (gauche, haut, droite, bas) de l'image."""
-    h, w = shape[:2]
-    return int(region[0] * w), int(region[1] * h)
-
-
 def _geom_line() -> str:
     """Ligne de diagnostic sur la géométrie de la dernière capture (taille brute, zone de jeu retenue, échelle) : permet de voir si la capture est recadrée."""
     try:

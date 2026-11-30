@@ -60,7 +60,6 @@ def realign_to_start() -> None:
     time.sleep(0.1)
 
 
-
 def _hatch_frame():
     """Capture réduite 4x en gris, sans le coin haut-droit (mini-carte, horloge) qui change tout seul."""
     a = np.asarray(grab_window().convert("L"))
@@ -68,25 +67,6 @@ def _hatch_frame():
     small = cv2.resize(a, (max(1, w // 4), max(1, h // 4)), interpolation=cv2.INTER_AREA)
     small[: int(small.shape[0] * 0.25), int(small.shape[1] * 0.75):] = 0
     return small
-
-
-def _wait_screen_still(max_s: float, still_s: float = None) -> bool:
-    """Attend que l'écran ne bouge plus pendant still_s secondes (animation finie, texte fini de s'écrire), au plus max_s secondes."""
-    still_s = float(globals().get("HATCH_STABLE_SECONDS", 0.5)) if still_s is None else still_s
-    stable_px = int(globals().get("HATCH_STABLE_PX", 12))
-    t0, prev, since = time.time(), None, None
-    while time.time() - t0 < max_s:
-        check_stop()
-        cur = _hatch_frame()
-        if prev is not None and prev.shape == cur.shape and int(np.count_nonzero(cv2.absdiff(prev, cur) > 25)) <= stable_px:
-            since = since or time.time()
-            if time.time() - since >= still_s:
-                return True
-        else:
-            since = None
-        prev = cur
-        time.sleep(0.05)
-    return False
 
 
 NICK_BOX_REGION = (0.835, 0.585, 0.97, 0.77)     # cadre « Yes / No » de la question de surnom (collé au bord droit), fractions de l'image de référence
@@ -130,21 +110,6 @@ def _hatch_dialog_open() -> bool:
     if wide.size and float(np.mean(wide < 60)) >= 0.75 and float(np.mean(wide > 200)) >= 0.03:
         return True
     return _nickname_box_open()
-
-
-def _hatch_pending() -> bool:
-    """L'éclosion n'est pas finie : le texte « Oh ! » ou un dialogue est encore à l'écran (2 lectures identiques à 0,3 s d'écart)."""
-    for i in range(2):
-        try:
-            if not (see(HATCH_TEMPLATE) or _hatch_dialog_open()):
-                return False
-        except SystemExit:
-            raise
-        except Exception:
-            return False
-        if i == 0:
-            time.sleep(0.3)
-    return True
 
 
 def _press_and_settle(key: str, pause: float) -> None:
@@ -219,7 +184,7 @@ def _hatch_quiet_for(window: float) -> bool:
 def finish_hatch() -> None:
     """Après l'éclosion : appuie sur Retour (X) au moins HATCH_BACK_PRESSES fois (« Oh ! ... » puis « Voulez-vous le renommer ? » -> Non), sans JAMAIS
     appuyer trop vite. Avant CHAQUE appui : la page de dialogue doit être terminée (flèche ▼ ou image immobile) et un écart minimal depuis
-    l'appui précédent doit être écoulé. Après chaque appui : attente visuelle identique au Breed 6IV.
+    l'appui précédent doit être écoulé. Après chaque appui : attente visuelle identique aux autres dialogues.
     Anti-blocage sur la question : (1) « plus de boîte » juste après le 1er appui n'est PAS la fin (c'est le jingle, la question arrive
     ensuite) : on attend qu'elle apparaisse (HATCH_QUESTION_WAIT) ; (2) on ne sort qu'après HATCH_VERIFY_SECONDS sans AUCUN dialogue ;
     (3) s'il en reste un, on rappuie (au plus HATCH_EXTRA_PRESSES_MAX fois), le tout limité à HATCH_FINISH_MAX secondes."""
@@ -282,7 +247,6 @@ def finish_hatch() -> None:
     time.sleep(HATCH_END_DELAY)
 
 
-
 def return_to_start_or_stop(fast: bool = False, hint: str = None, tol: int = None) -> None:
     """Revient au point de départ des allers-retours (avec recherche du monsieur si besoin)."""
     for attempt in range(1, 4):
@@ -291,7 +255,6 @@ def return_to_start_or_stop(fast: bool = False, hint: str = None, tol: int = Non
         print(f"Échec pour revenir au point de départ (tentative {attempt}/3).")
     notify("alert")
     raise SystemExit("Impossible de revenir au point de départ : je m'arrête plutôt que de rouler au mauvais endroit.")
-
 
 
 def _ride_columns() -> list:
@@ -348,62 +311,6 @@ def _man_search_trip() -> bool:
             watcher.join(timeout=2.0)
     time.sleep(RIDE_SETTLE_SECONDS)                   # le vélo glisse encore un peu : on le laisse s'arrêter
     return found.is_set()
-
-
-def _return_via_man() -> bool:
-    """Retour de fin de lot SANS le mur : si le monsieur est à l'écran, on se replace directement ; sinon on refait un aller-retour
-    pour le retrouver (jusqu'à END_FIND_MAN_TRIPS fois). Après un aller-retour qui l'a VU en roulant, le seuil de reconnaissance est
-    plus souple (EGG_RIDE_FIND_CONF), comme pour aller chercher l'oeuf. False = pas retrouvé (l'appelant décide quoi faire)."""
-    trips = max(0, int(END_FIND_MAN_TRIPS))
-    soft = False
-    for n in range(trips + 1):
-        check_stop()
-        pos, score = locate_man(with_score=True)
-        conf = EGG_RIDE_FIND_CONF if soft else MAN_CONF
-        if score >= conf and _man_plausible(pos):
-            print(f"Monsieur en vue (score {score:.2f}) : je me replace directement, sans passer par le mur.")
-            if goto("ride", search=False, lost_limit=2, tol_override=FINAL_TOLERANCE_PX, conf=conf):
-                return True
-            print("Ajustement avec le monsieur impossible depuis cette position.")
-        else:
-            print(f"Monsieur hors cadre (score {score:.2f})." if score < conf else
-                  f"Monsieur hors cadre (détection à côté de sa colonne ignorée, score {score:.2f}).")
-        if n < trips:
-            print(f"Je refais un aller-retour pour le retrouver ({n + 1}/{trips})...")
-            ui_set(title=f"Recherche du monsieur ({n + 1}/{trips})")
-            if _man_search_trip():
-                soft = True
-                print("  Monsieur aperçu en roulant : je m'arrête.")
-    return False
-
-
-def go_back_to_start(strict: bool = True) -> None:
-    """Fin de session : retour au point de départ. Si le monsieur est visible (ou retrouvé en refaisant un aller-retour), on se replace
-    directement avec lui. Sinon, ancien chemin : va au mur (go_home) puis fait END_WALL_STEPS pas vers le haut."""
-    if not RETURN_TO_START_AT_END:
-        return
-    ui_set(title="Retour au point de départ")
-    time.sleep(0.5)                                   # laisse le personnage s'arrêter et l'écran se stabiliser
-    if END_FIND_MAN and load_targets().get("ride"):
-        if _return_via_man():
-            print("Au point de départ.")
-            return
-        if not END_FIND_MAN_WALL_FALLBACK:
-            notify("alert")
-            raise SystemExit("Monsieur introuvable après les aller-retours : je m'arrête (END_FIND_MAN_WALL_FALLBACK = False).")
-        print("Monsieur introuvable même après les aller-retours : je me replace par le mur (ancien chemin).")
-    print(f"Retour au point de départ : mur puis {END_WALL_STEPS} pas...")
-    go_home()
-    for _ in range(END_WALL_STEPS):
-        check_stop()
-        hold(KEYS[SEARCH_DIRECTION], SEARCH_STEP_SECONDS)
-        time.sleep(0.15)
-    time.sleep(0.3)
-    if END_FINE_TUNE and load_targets().get("ride"):
-        # Ajustement fin avec le monsieur SEULEMENT s'il est visible ; jamais de recherche.
-        goto("ride", search=False, lost_limit=1, tol_override=FINAL_TOLERANCE_PX)
-    print("Au point de départ.")
-
 
 
 HATCH_ON_WAY = 0            # éclosions validées PENDANT un déplacement (goto) : session.py les récupère avec pop_hatch_on_way()
@@ -637,7 +544,6 @@ def goto(name: str, max_steps: int = 150, search: bool = True, blind_dir: str = 
     return False
 
 
-
 EGG_ROOM_FN = None          # fournie par session.py : places libres dans l'équipe pour des oeufs (EGGS_TARGET - oeufs déjà là)
 LAST_EGGS_TAKEN = 1          # nombre d'oeufs reçus lors du dernier fetch_egg() réussi (le monsieur peut en stocker jusqu'à 3)
 
@@ -769,7 +675,6 @@ def fetch_egg(axis_first: str = None, blind_dir: str = None, conf: float = None,
             hold(KEYS[SEARCH_DIRECTION], RIDE_START_OFFSET_SECONDS)
             time.sleep(0.3)
     return True
-
 
 
 def fetch_egg_or_stop() -> int:

@@ -36,21 +36,10 @@ def _template(name: str):
     return hit[1]
 
 
-def _yellow(rgb: np.ndarray) -> np.ndarray:
-    """Pixels jaunes de l'étoile."""
-    r, g, b = [rgb[..., i].astype(np.int16) for i in range(3)]
-    return ((r > 150) & (g > 110) & (b < 140) & (r - b > 70) & (g * 10 > r * 6)).astype(np.uint8) * 255
-
-
 def _light(rgb: np.ndarray) -> np.ndarray:
     """Pixels bleu clair du mot RÉSUMÉ."""
     r, g, b = [rgb[..., i].astype(np.int16) for i in range(3)]
     return ((r > 100) & (g > 115) & (b > 150) & (b - r > 18)).astype(np.uint8) * 255
-
-
-def _crop(rgb: np.ndarray, region, panel=None):
-    """Zone de la page Résumé (fractions de la page de référence), placée grâce au cadre retrouvé (panel) ; sans cadre : page centrée (layout.Panel.legacy)."""
-    return (panel or layout.Panel.legacy(rgb.shape)).crop(rgb, region)[0]
 
 
 # Page Résumé : coin haut-gauche (px) du mot « RÉSUMÉ » sur la page de référence 2358 x 1343 (à l'échelle 1.0 du modèle). Le mot est aligné à droite du cadre,
@@ -149,10 +138,6 @@ def read_page(rgb: np.ndarray) -> dict:
     star_box = None if sbox is None else (sbox[0] + zx0, sbox[1] + zy0, sbox[2], sbox[3])
     return {"on_page": True, "shiny": sscore >= SHINY_STAR_CONF, "page": score, "star": sscore, "scale": scale, "panel": panel,
             "zone": zone, "star_box": star_box, "star_scale": sscale}
-
-
-def read_screen() -> dict:
-    return read_page(np.array(grab_native().convert("RGB")))
 
 
 def zones(rgb=None, info=None) -> list:

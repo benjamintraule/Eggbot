@@ -1,7 +1,7 @@
 """Outils de dessin partagés (canvas tkinter) et petites fonctions Windows pour la fenêtre du HUD."""
 import math
 
-from .theme import T, lerp
+from .theme import lerp
 
 
 def no_focus(root):
@@ -72,26 +72,6 @@ class ScaledCanvas:
 
     def __init__(self, cv, k: float = 1.0, font_map=None):
         self._cv, self.k, self._fonts = cv, float(k), font_map or {}
-        self.ox = self.oy = 0.0          # origine du dessin (coordonnées de conception) : décalage optionnel du dessin
-
-    def set_origin(self, ox: float, oy: float = 0.0) -> None:
-        self.ox, self.oy = float(ox), float(oy)
-
-    def _shift(self, args):
-        """Ajoute l'origine aux coordonnées (x, y, x, y...). Sans effet quand l'origine est (0, 0) : le HUD classique est inchangé."""
-        if not (self.ox or self.oy):
-            return args
-        num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)      # noqa: E731
-        out, i = [], 0
-        for a in args:
-            if isinstance(a, (list, tuple)):
-                out.append(type(a)(v + (self.ox if j % 2 == 0 else self.oy) if num(v) else v for j, v in enumerate(a)))
-            elif num(a):
-                out.append(a + (self.ox if i % 2 == 0 else self.oy))
-                i += 1
-            else:
-                out.append(a)
-        return tuple(out)
 
     def set_scale(self, k: float, font_map=None) -> None:
         self.k = float(k)
@@ -124,7 +104,7 @@ class ScaledCanvas:
             def draw(*args, **kw):
                 if self.layer_tag:
                     kw = dict(kw, tags=self.layer_tag)
-                return attr(*[self._num(a) for a in self._shift(args)], **self._kw(kw))
+                return attr(*[self._num(a) for a in args], **self._kw(kw))
             return draw
         return attr
 
@@ -172,33 +152,3 @@ class Draw:
             a = x1 + w * i / steps
             b = x1 + w * (i + 1) / steps + 1
             self.cv.create_rectangle(a, y1, min(b, x2), y2, fill=lerp(c1, c2, i / (steps - 1)), outline="")
-
-    def pill_bar(self, x1, y, x2, h, frac, c1, c2, track, bg=None, phase=None):
-        """Barre arrondie dégradée avec lueur. phase (0..1) = reflet qui balaie la barre (None = pas d'animation)."""
-        bg = bg or T["bg"]
-        self.rrect(x1, y, x2, y + h, h / 2, fill=track, outline="")
-        bw = (x2 - x1) * max(0.0, min(1.0, frac))
-        if bw < h:
-            if bw > 1:
-                self.rrect(x1, y, x1 + max(bw, h * 0.9), y + h, h / 2, fill=c1, outline="")
-            return
-        self.rrect(x1 - 2, y - 2, x1 + bw + 2, y + h + 2, h / 2 + 2, fill=lerp(bg, c2, 0.22), outline="")
-        self.rrect(x1, y, x2, y + h, h / 2, fill=track, outline="")
-        r = h / 2
-        self.cv.create_oval(x1, y, x1 + h, y + h, fill=c1, outline="")
-        self.cv.create_oval(x1 + bw - h, y, x1 + bw, y + h, fill=c2, outline="")
-        self.gradient_h(x1 + r, y, x1 + bw - r, y + h, c1, c2)
-        xa, xb = x1 + r, x1 + bw - r
-        span = xb - xa
-        if phase is not None and span > 24:
-            cx, half = xa + span * phase, 16
-            for i in range(-half, half, 2):
-                px = cx + i
-                if px < xa or px + 2 > xb:
-                    continue
-                base = lerp(c1, c2, (px - xa) / span)
-                self.cv.create_rectangle(px, y + 1, px + 2, y + h - 1,
-                                         fill=lerp(base, "#ffffff", 0.30 * (1 - abs(i) / half)), outline="")
-        self.cv.create_line(xa, y + 2, xb, y + 2, fill=lerp(c2, "#ffffff", 0.45))
-        self.cv.create_oval(x1 + bw - h * 0.72, y + h * 0.28, x1 + bw - h * 0.28, y + h * 0.72,
-                            fill=lerp(c2, "#ffffff", 0.7), outline="")

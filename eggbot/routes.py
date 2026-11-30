@@ -1,6 +1,5 @@
 """Enregistrement et relecture de trajets clavier."""
 import json
-import os
 import time
 
 import keyboard

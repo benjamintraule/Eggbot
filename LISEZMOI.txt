@@ -22,7 +22,7 @@ C'est normal pour un programme qui lit l'écran et simule des touches, sans sign
 2. TOUCHES UTILES
 -----------------
 F7   pause / reprise
-F10  relance
+F10  démarrer / arrêter l'enregistrement d'un trajet (Outils > Calibrer)
 F12  ARRÊT D'URGENCE
 F8   afficher / masquer le panneau
 F9   ramener le panneau à sa place s'il est perdu (double-clic sur son en-tête = pareil)
@@ -44,23 +44,22 @@ Garde la fenêtre du jeu entièrement visible (pas réduite, pas à moitié hors
 
 4. LES MODES
 ------------
-Le panneau a quatre onglets.
+Le HUD est une barre posée sur le jeu. Clique sur un mode pour ouvrir ses réglages (onglets Réglages / Résultats / Règles), puis « Lancer ».
 
-ÉLEVAGE
-  Éclore seulement     Fait éclore les oeufs déjà dans ton équipe.
+MODES (2e ligne de la barre)
+  Breed express        Contrôle les IV sur place, Ctrl+R (retour à la dernière sauvegarde) si la cible n'est pas atteinte ; règles dans l'onglet « Règles ».
+  Breed shiny          Comme express, mais cherche seulement un shiny (pas d'IV).
+  Légendaire           Chasse shiny légendaire : E, E puis étoile en combat ; sinon Ctrl+R.
+  Herbes miel          I, E, E puis étoile en combat ; sinon FUITE et on recommence.
+                       -> SAUVEGARDE le jeu sur place, miel dans le sac, avant de lancer ce mode.
+  Achat miel           E, Bas, E, E en boucle devant le vendeur.
   Bonheur              Allers-retours seuls pour monter le bonheur.
-  Breed express        Contrôle les IV sur place, Ctrl+R (retour à la dernière sauvegarde) si la cible n'est pas atteinte ; règles réglables dans « Règles d'arrêt ».
-  Breed shiny express  Comme express, mais cherche seulement un shiny (pas d'IV).
-CHASSE
-  Chasse shiny légendaire   E, E puis étoile en combat ; sinon Ctrl+R.
-  Chasse herbes miel        I, E, E puis étoile en combat ; sinon FUITE et on recommence.
-                            -> SAUVEGARDE le jeu sur place, miel dans le sac, avant de lancer ce mode.
-TEST/OUTILS
-  Check IV             Lit les IV et le sexe des Pokémon éclos de ton équipe.
-  Tests de lecture     Un clic sur un test vérifie que le bot voit bien un écran précis (voir « Si quelque chose n'est pas reconnu »).
-  Calibrer             Enregistrement des trajets du monsieur (utile seulement si ta carte diffère de celle prévue).
-SYSTÈME
-  Options et raccourcis.
+  ×1 ×2 ×3 ×4          Vitesse du jeu (le bot la lit aussi tout seul pendant les modes).
+OUTILS (bouton à droite)
+  Tests                Détection (IV, sexe, étoile...), Touches, Check IV, Calibrer (trajets du monsieur).
+  Général / Affichage  Options, taille du HUD, animations, thèmes.
+Ligne du haut : progression, chrono, Pause, Stop, flèche (replier la ligne des modes) et Quitter (2 clics).
+Les valeurs des réglages se changent en GLISSANT la valeur à gauche / à droite, à la molette (Ctrl = x10) ou en cliquant dessus pour la taper.
 
 Avant de lancer un mode d'élevage : place ton personnage au point de départ prévu (près de la pension),
 l'équipe visible en haut à gauche, aucun menu ouvert.
@@ -80,8 +79,8 @@ Le bot arrête de lui-même s'il trouve ce que tu cherches (shiny, IV voulus...)
 
 6. SI QUELQUE CHOSE N'EST PAS RECONNU
 -------------------------------------
-Va dans TEST/OUTILS > Lecture. Affiche d'abord l'écran concerné dans le jeu (par exemple la page « IV ET EV »), puis clique sur le test correspondant.
-Il se termine par UNE ligne de verdict dans le cadre RÉSULTAT :
+Va dans Outils > Tests > Détection. Affiche d'abord l'écran concerné dans le jeu (par exemple la page « IV ET EV »), puis clique sur le test correspondant.
+Il se termine par UNE ligne de verdict dans le cadre RÉSULTAT (menu Outils) :
    [OK]            la lecture a marché (avec ce qui a été lu)
    [ECHEC]         pas reconnu (avec quoi faire)
    [A VERIFIER]    reconnu à moitié

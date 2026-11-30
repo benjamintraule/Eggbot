@@ -21,16 +21,23 @@ import math
 import time
 
 from ..config import *      # noqa: F401,F403
-from .. import __version__, legend_cfg, modes, settings, targets
+from .. import __version__, modes, settings, targets
 from ..winio import PAUSE_KEY, _stop_flag, is_paused, pause_available, set_console_visible, toggle_pause
 from .draw import Draw
 from .theme import THEME_ORDER, THEMES, T, acc, lerp
 
 # (id du mode, libellé de la puce) ; None = petit espace entre deux familles
 CHIPS = ("express", "shinyexp", None, "shinyhunt", "honey", None, "buyhoney", "happy")
-CHIP_LABEL = {"hatch": "Éclore", "happy": "Bonheur", "express": "Breed express", "shinyexp": "Breed shiny",
+CHIP_LABEL = {"happy": "Bonheur", "express": "Breed express", "shinyexp": "Breed shiny",
               "shinyhunt": "Légendaire", "honey": "Herbes miel", "buyhoney": "Achat miel"}
 PTABS = (("set", "Réglages"), ("res", "Résultats"), ("rules", "Règles"))
+# onglets du menu selon le mode : Résultats (tableau des IV) et Règles (arrêt + limite de lots) seulement là où ils servent
+MODE_PTABS = {"express": ("set", "res", "rules"), "shinyexp": ("set", "rules"), "iv": ("set", "res")}
+
+
+def ptabs_of(mode_id) -> tuple:
+    keep = MODE_PTABS.get(mode_id, ("set",))
+    return tuple(t for t in PTABS if t[0] in keep)
 # cartes « TESTS » de la page Outils : (action, titre, sous-titre)
 TEST_CARDS = (("tsec:read", "Détection", "IV · sexe · étoile"), ("run:t_selftest", "Touches", "capture + clavier"),
               ("mode:iv", "Check IV", "lire l'équipe"), ("tsec:calib", "Calibrer", "trajets enregistrés"))
@@ -147,7 +154,7 @@ class BarView:
         ph = (time.time() % period) / period
         if ph > 0.5:
             return
-        h, r = y2 - y1, (y2 - y1) / 2
+        r = (y2 - y1) / 2
         cx = x1 - 16 + (x2 - x1 + 32) * (ph / 0.5)
         for i in range(-12, 12, 2):
             px = cx + i
@@ -402,12 +409,6 @@ class BarView:
              "-": lambda x: settings.bump(x, -1), "+": lambda x: settings.bump(x, +1)}.get(op, lambda x: None)(key)
         elif k == "rsttab":
             settings.reset_tab(rest)
-        elif k == "stat":
-            legend_cfg.toggle_stat(int(rest))
-            settings._bump_version()
-        elif k == "nostat":
-            legend_cfg.clear_stats()
-            settings._bump_version()
         elif k == "opt":
             if rest == "console":
                 want = not RUNTIME.get("console", True)
@@ -586,7 +587,7 @@ class BarView:
         return bool(sg["row1"][3] or sg["row2"][3] or sg["panel"][4] or sg["h"])
 
     def draw(self) -> int:
-        hub, cv, d, f, s = self.hub, self.cv, self.d, self.f, self.s
+        hub, cv, d, s = self.hub, self.cv, self.d, self.s
         W, now = self.WIDTH, time.time()
         if hub._page in ("res", "rules"):                        # demande venue du bot (premiers résultats IV) : on ouvre l'onglet
             hub._ptab, hub._panel, hub._page = hub._page, "mode", None
@@ -686,7 +687,7 @@ class BarView:
 
     # ------------------------------------------------------------ ligne 1 : état, progression, chrono, pause / stop, menu
     def row1(self, st, elapsed, W):
-        hub, cv, d, f, hv, now = self.hub, self.cv, self.d, self.f, self.s["hover"], time.time()
+        hub, cv, d, f, now = self.hub, self.cv, self.d, self.f, time.time()
         a1, a2 = acc()
         state = st["state"]
         cy = self.H1 / 2 + 1
@@ -885,15 +886,16 @@ class BarView:
     def panel_mode(self, X1, y, X2, st, ivs, matches, rules):
         hub = self.hub
         m = self.selected()
+        tabs = ptabs_of(m.id)
         tab = getattr(hub, "_ptab", "set") or "set"
-        if tab not in dict(PTABS):
+        if tab not in dict(tabs):
             tab = "set"
-        y = self.ptabs(X1 + 1, y, X2 - 1, PTABS, tab)
+        y = self.ptabs(X1 + 1, y, X2 - 1, tabs, tab)
         x1, x2 = X1 + 14, X2 - 14
         if tab == "res":
             y = self.tab_results(x1, y + 12, x2, st, ivs, matches)
         elif tab == "rules":
-            y = self.tab_rules(x1, y + 12, x2, rules)
+            y = self.tab_rules(x1, y + 12, x2, rules, shiny_only=(m.id == "shinyexp"))
         else:
             y = self.tab_settings(x1, y + 12, x2, m)
         return y
@@ -945,7 +947,7 @@ class BarView:
         vx2 = bx2 - 28
         vx1 = vx2 - vw
         rect = (vx1, cy - 11, vx2, cy + 11)
-        if self.s.get("edit") == edit_key:
+        if edit_key is not None and self.s.get("edit") == edit_key:     # sans clé (ex. nombre d'IV d'une règle) : jamais en saisie, toujours affiché
             self.s["edit_rect"] = rect
         else:
             if hv == n_edit and not dim:
@@ -982,16 +984,13 @@ class BarView:
                     x, y = x1, y + 28
                 on = t == active
                 self.chip_btn(f"sub:{m.id}:{t}", x, y + 2, x + w, y + 24, lab, on=on, font="small")
-                if not on and any(settings.is_modified(p.key) for p in settings.SUBTABS[t][1] if p.kind != "stats"):
+                if not on and any(settings.is_modified(p.key) for p in settings.SUBTABS[t][1]):
                     cv.create_oval(x + w - 8, y + 4, x + w - 3, y + 9, fill=acc()[1], outline="")
                 x += w + 5
             y += 32
         y = self.section(y, settings.SUBTABS[active][0], None, x1, x2)
         for p in settings.SUBTABS[active][1]:
-            if p.kind == "stats":
-                y = self.stats_line(x1, y, x2)
-            else:
-                y = self.setting_row(p, y, x1, x2)
+            y = self.setting_row(p, y, x1, x2)
         y += 12
         # -- pied : lancer + défauts
         cv.create_line(x1 - 14, y, x2 + 14, y, fill=T["line"])
@@ -1013,20 +1012,6 @@ class BarView:
         cv.create_text(x2, y + 15, text=self.note() or "glisse ↔ · molette · clic = taper", anchor="e",
                        fill=T["amber"] if self.note() else T["faint"], font=f["small"])
         return y + 44
-
-    def stats_line(self, x1, y, x2):
-        """Reset légendaire : stats à 31 voulues (puces)."""
-        cv, f = self.cv, self.f
-        c = legend_cfg.snapshot()
-        cv.create_text(x1 + 4, y + 16, text="Stats à 31", anchor="w", fill=T["text"], font=f["text"])
-        x = x1 + 90
-        for i, n in enumerate(legend_cfg.STAT_NAMES):
-            w = f["small"].measure(n) + 18
-            self.chip_btn(f"stat:{i}", x, y + 5, x + w, y + 27, n, on=n in c["stats"], font="small", dim=not c["iv"])
-            x += w + 4
-        self.chip_btn("nostat", x2 - 60, y + 5, x2, y + 27, "aucune", on=not c["stats"], font="small", dim=not c["iv"])
-        cv.create_line(x1, y + self.ROW, x2, y + self.ROW, fill=T["line"])
-        return y + self.ROW
 
     # -- onglet Résultats : tableau des IV
     def tab_results(self, x1, y, x2, st, ivs, matches):
@@ -1072,8 +1057,13 @@ class BarView:
         return y + nrows * 30 + 10
 
     # -- onglet Règles : règles d'arrêt du Breed express
-    def tab_rules(self, x1, y, x2, rules):
-        hub, cv, d, f, hv = self.hub, self.cv, self.d, self.f, self.s["hover"]
+    def tab_rules(self, x1, y, x2, rules, shiny_only=False):
+        cv, d, f, hv = self.cv, self.d, self.f, self.s["hover"]
+        if shiny_only:                                   # Breed shiny : pas de règles d'IV, seulement l'étoile
+            y = self.section(y, "Arrêt", None, x1, x2)
+            cv.create_text(x1 + 4, y + 12, text="Le bot s'arrête dès qu'un Pokémon éclos est shiny.", anchor="w", fill=T["text"], font=f["text"])
+            cv.create_line(x1, y + 26, x2, y + 26, fill=T["line"])
+            return self._rules_tail(x1, y + 34, x2)
         y = self.section(y, "Règles d'arrêt", f"{len(rules)}/{targets.MAX_RULES}", x1, x2)
         for k, r in enumerate(rules):
             d.rrect(x1 - 4, y, x2 + 4, y + 66, 10, fill=T["row"], outline=T["line"])
@@ -1126,16 +1116,27 @@ class BarView:
             y += 38
         cv.create_text(x1, y + 6, text="Le bot s'arrête dès qu'une seule règle est remplie (ou sur un 6 IV).", anchor="w", fill=T["dim"], font=f["small"])
         y += 22
+        return self._rules_tail(x1, y, x2)
+
+    def _rules_tail(self, x1, y, x2):
+        """Bas de l'onglet Règles (Breed express et Breed shiny) : ce qui se passe sinon, et la limite de lots à cocher."""
+        cv, f = self.cv, self.f
         y = self.section(y, "Sinon", None, x1, x2)
-        cv.create_text(x1 + 4, y + 12, text="Relâcher le lot et continuer", anchor="w", fill=T["text"], font=f["text"])
-        cv.create_text(x2, y + 12, text="automatique", anchor="e", fill=T["faint"], font=f["small"])
+        cv.create_text(x1 + 4, y + 12, text="Reset et continuer", anchor="w", fill=T["text"], font=f["text"])
+        cv.create_text(x2, y + 12, text="Ctrl+R, « y », nouveau lot", anchor="e", fill=T["faint"], font=f["small"])
         cv.create_line(x1, y + 26, x2, y + 26, fill=T["line"])
         y += 34
         y = self.section(y, "Limites", None, x1, x2)
-        y = self.setting_row(settings.spec("MAX_BATCHES"), y, x1, x2)
+        y = self.setting_row(settings.spec("EXPRESS_LIMIT_LOTS"), y, x1, x2)
+        if settings.get("EXPRESS_LIMIT_LOTS"):
+            y = self.setting_row(settings.spec("EXPRESS_MAX_LOTS"), y, x1, x2)
+        else:
+            cv.create_text(x1 + 4, y + 14, text="Pas de limite : le bot continue jusqu'à trouver ce que tu demandes.", anchor="w",
+                           fill=T["faint"], font=f["small"])
+            y += 26
         y += 10
         cv.create_line(x1 - 14, y, x2 + 14, y, fill=T["line"])
-        cv.create_text(x2, y + 18, text="Enregistré tout de suite · valable pour le Breed express", anchor="e", fill=T["faint"], font=f["small"])
+        cv.create_text(x2, y + 18, text="Enregistré tout de suite · Breed express et Breed shiny", anchor="e", fill=T["faint"], font=f["small"])
         return y + 36
 
     # ------------------------------------------------------------ menu Outils : tests · général · affichage

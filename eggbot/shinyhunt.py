@@ -7,7 +7,7 @@ En cas de doute (combat jamais détecté) le bot ne reset JAMAIS : il s'arrête 
 
 Images dans ./templates : legend_star.png (forme de l'étoile de combat, découpée sur une capture du jeu).
 Test : python egg_bot.py --shunt-now   (écran de combat affiché).
-Les réglages de reset (touche, attente après le reset, vitesse des pauses) sont ceux du mode Reset légendaire (onglet LÉGENDAIRE).
+Les réglages de reset (touche, attente après le reset, vitesse des pauses) sont dans l'onglet Reset du HUD.
 """
 import os
 import time

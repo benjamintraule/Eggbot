@@ -14,7 +14,7 @@ import time
 from ..config import *      # noqa: F401,F403
 from ..logger import log
 from ..winio import PAUSE_KEY, _pause_listeners, is_paused
-from .. import modes, settings
+from .. import modes, settings      # noqa: F401  (importer settings applique les réglages enregistrés dès le démarrage)
 from .hub import Hub
 
 _print = print
@@ -57,17 +57,17 @@ class ModeMenu:
 
 # ------------------------------------------------------------------ API globale
 _hub = None
-if OVERLAY_ENABLED or MENU_ENABLED:
+if OVERLAY_ENABLED:
     try:
         _hub = Hub(alpha=OVERLAY_ALPHA, anchor_title=WINDOW_TITLE if OVERLAY_ANCHOR_TO_GAME else None, corner=OVERLAY_CORNER,
-                   margin=OVERLAY_MARGIN, y_offset=OVERLAY_Y_OFFSET, pos=OVERLAY_POS, default_count=HATCH_ONLY_COUNT)
+                   margin=OVERLAY_MARGIN, y_offset=OVERLAY_Y_OFFSET, pos=OVERLAY_POS, default_count=HUD_DEFAULT_COUNT)
     except Exception as _e:
         _print(f"(HUD indisponible : {_e})")
 _overlay = _iv_overlay = _targets_panel = _hub          # anciens noms, au cas où un autre module les utilise
 
 
 def ui_eggs(collecting: bool, in_party: int, target: int) -> None:
-    """Phase du Breed total : collecting=True : les oeufs se remplissent à mesure qu'ils sont pris (« RÉCUPÉRATION ») ;
+    """Phase du Breed express : collecting=True : les oeufs se remplissent à mesure qu'ils sont pris (« RÉCUPÉRATION ») ;
     collecting=False : compte les éclosions de la série (« ÉCLOSIONS »). À appeler à chaque changement du nombre d'oeufs."""
     if collecting:
         ui_set(phase="collect", p_value=max(0, in_party), p_total=target)

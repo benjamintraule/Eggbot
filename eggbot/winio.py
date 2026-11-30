@@ -79,7 +79,6 @@ _stop_flag = threading.Event()      # posé par le bouton Stop du menu
 PAUSE_KEY = globals().get("PAUSE_KEY", "f7")    # touche pause / reprise (F7 par défaut ; modifiable dans config.py)
 _pause_flag = threading.Event()      # posé = le bot est en pause
 _active = threading.Event()          # posé = un mode tourne (sinon la pause n'a pas de sens)
-_waiting = threading.Event()         # posé = le bot attend l'utilisateur entre deux lots (il a déjà sa propre pause : F10)
 _pause_listeners = []                # fonctions appelées avec True (pause) / False (reprise) : le HUD s'y branche
 _last_toggle = 0.0
 _hotkey_registered = False
@@ -90,8 +89,8 @@ def is_paused() -> bool:
 
 
 def pause_available() -> bool:
-    """La pause n'a de sens que pendant qu'un mode tourne, et pas quand le bot attend déjà l'utilisateur entre deux lots."""
-    return _active.is_set() and not _waiting.is_set()
+    """La pause n'a de sens que pendant qu'un mode tourne."""
+    return _active.is_set()
 
 
 def set_paused(want: bool) -> None:
@@ -137,14 +136,12 @@ def begin_run() -> None:
     """Début d'un mode : remet à zéro Stop et Pause, et autorise la pause."""
     _stop_flag.clear()
     _pause_flag.clear()
-    _waiting.clear()
     _active.set()
 
 
 def end_run() -> None:
     """Fin d'un mode (normale, arrêt ou erreur) : plus de pause possible, et on ne laisse jamais un état de pause traîner."""
     _active.clear()
-    _waiting.clear()
     _pause_flag.clear()
 
 

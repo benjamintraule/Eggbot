@@ -21,7 +21,7 @@ Si la zone d'affichage a un autre format que 16:9 (fenêtre étirée), l'image r
 Ce module ne dépend ni de Windows ni de tkinter : il se teste partout (tests/test_framing.py).
 """
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from typing import Tuple
 
 import numpy as np
 from PIL import Image

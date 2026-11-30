@@ -27,11 +27,14 @@ def _modules(folder, prefix):
 hidden = _modules("eggbot", "eggbot") + ["win32gui", "win32api", "win32con", "win32ui", "win32process", "winsound", "tkinter",
                                                                                                   "unittest", "unittest.mock"]   # toujours inclus dans l'exe
 
+# logo de l'application : assets/eggbot.ico (icone de EggBot.exe + bouton de la barre des taches). Absent = icone par defaut de Python.
+ICON = "assets/eggbot.ico" if os.path.exists("assets/eggbot.ico") else None
+
 datas = [
     ("templates", "templates"),                 # images de reference (lecture seule)
     ("defaults", "defaults"),                   # calibrations / trajets / regles livres : copies a cote de l'exe au 1er lancement
     ("eggbot/config.py", "eggbot"),             # le HUD relit ce source pour recalculer les durees quand on change la vitesse du jeu
-]
+] + ([("assets/eggbot.ico", "assets")] if ICON else [])
 
 excludes = ["PySide6", "PyQt5", "PyQt6", "matplotlib", "scipy", "pandas", "IPython", "pytest", "yaml", "Crypto", "pydoc"]   # unittest n'est PAS exclu : il doit toujours etre embarque
 
@@ -40,8 +43,8 @@ a = Analysis(["egg_bot.py"], pathex=["."], binaries=[], datas=datas, hiddenimpor
 pyz = PYZ(a.pure)
 
 if ONEFILE:
-    exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name="EggBot", debug=False, strip=False, upx=False, console=False)
+    exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name="EggBot", debug=False, strip=False, upx=False, console=False, icon=ICON)
 else:
-    exe_gui = EXE(pyz, a.scripts, [], exclude_binaries=True, name="EggBot", debug=False, strip=False, upx=False, console=False)
-    exe_cli = EXE(pyz, a.scripts, [], exclude_binaries=True, name="EggBot_Console", debug=False, strip=False, upx=False, console=True)
+    exe_gui = EXE(pyz, a.scripts, [], exclude_binaries=True, name="EggBot", debug=False, strip=False, upx=False, console=False, icon=ICON)
+    exe_cli = EXE(pyz, a.scripts, [], exclude_binaries=True, name="EggBot_Console", debug=False, strip=False, upx=False, console=True, icon=ICON)
     coll = COLLECT(exe_gui, exe_cli, a.binaries, a.datas, strip=False, upx=False, name="EggBot")

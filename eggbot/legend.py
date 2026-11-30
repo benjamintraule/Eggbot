@@ -1,28 +1,19 @@
-"""Mode « Reset légendaire ».
+"""Outils partagés par les modes qui RESETTENT le jeu (Chasse shiny légendaire, Chasse herbes miel, Breed express) :
+pauses réactives à Stop / Pause, appui sur une touche, combinaison de touches simultanées (Ctrl+R, RESET_KEY), mise au premier plan
+du jeu le temps du reset, et message « trouvé » de fin de chasse.
 
-Boucle : séquence de touches devant le légendaire (LEGEND_SEQUENCE) -> ouverture du résumé (LEGEND_OPEN_SEQUENCE) ->
-contrôle du SHINY sur la 1re page -> Droite -> contrôle des IV sur la page Stats.
-  * shiny trouvé, ou IV voulus trouvés  -> le bot s'arrête SANS fermer les menus (tu reprends la main sur le Pokémon) ;
-  * sinon -> Retour x4 (LEGEND_CLOSE_SEQUENCE), RESET_KEY (Ctrl+R, touches simultanées), « y », pause, et on recommence.
-En cas de doute (page IV non reconnue, image du shiny absente) le bot ne reset JAMAIS : il s'arrête.
-
-Image utilisée dans ./templates : iv_shiny.png (forme de l'étoile shiny en blanc sur noir).
-Test de la détection : python egg_bot.py --legend-shiny-now   (page résumé affichée).
+(Ce fichier contenait aussi l'ancien mode « Reset légendaire » : retiré, plus aucun mode ne l'utilisait.)
 """
-import os
 import time
 
-import cv2
 import numpy as np
 
 from .config import *      # noqa: F401,F403
 from .logger import log, notify
 from .ui import print, ui_set      # noqa: A004
-from .vision import save_debug
 from .winio import check_stop, game_window, grab_window, hold, key_press
-from . import ivcheck, layout, legend_cfg as cfg, shiny as shiny_mod
+from . import legend_cfg as cfg      # noqa: F401  (legend.cfg est utilisé par session.py)
 
-_STAT_NAMES = cfg.STAT_NAMES
 
 
 def _wait(seconds: float) -> None:
@@ -80,49 +71,6 @@ def _tap(key: str, pause: float) -> None:
     else:
         key_press(key)
     _wait(pause)
-
-
-def question_score(rgb) -> float:
-    """Confiance (0-1) que le texte « Give a nickname to the ... » est affiché dans la boîte de dialogue en bas à gauche.
-    On cherche le TEXTE (et non les boutons Oui / Non, qui apparaissent aussi pour d'autres questions)."""
-    tpl = ivcheck._template(LEGEND_QUESTION_TEMPLATE)
-    if tpl is None:
-        raise SystemExit(f"Image manquante : {os.path.join(TEMPLATES_DIR, LEGEND_QUESTION_TEMPLATE)} "
-                         "(fournie avec le mode), ou mets LEGEND_QUESTION_WAIT = 0.")
-    gray = cv2.cvtColor(ivcheck._crop(rgb, LEGEND_QUESTION_REGION, "left"), cv2.COLOR_RGB2GRAY)      # texte de la boîte de dialogue : collé à GAUCHE
-    s0 = rgb.shape[0] / 1343.0                    # l'image de référence a été prise sur une fenêtre de 1343 px de haut
-    score, _scale = ivcheck._scores(gray, tpl, [round(s0 * k, 3) for k in (0.94, 1.0, 1.06)])
-    return max(0.0, score)
-
-
-def question_visible() -> bool:
-    return question_score(ivcheck._grab()) >= LEGEND_QUESTION_CONF
-
-
-def _play_sequence(scale: float) -> None:
-    """Joue LEGEND_SEQUENCE en surveillant la question de surnom « Give a nickname to the caught ... ? » :
-      - si elle est déjà affichée avant un E, on N'APPUIE PLUS sur E (E = « Oui » = écran de renommage) et on saute aux Retour ;
-      - avant le 1er Retour, on attend qu'elle soit affichée (LEGEND_QUESTION_WAIT s max), pour que le Retour réponde « Non »."""
-    skip_e, waited = False, False
-    for key, pause in LEGEND_SEQUENCE:
-        check_stop()
-        if key == KEYS["a"]:
-            if skip_e:
-                continue
-            if LEGEND_QUESTION_WAIT > 0 and question_visible():
-                skip_e = True
-                log("Question de surnom déjà affichée : je n'appuie plus sur E")
-                continue
-        elif key == LEGEND_BACK_KEY and not waited:
-            waited = True
-            if LEGEND_QUESTION_WAIT > 0:
-                end = time.perf_counter() + LEGEND_QUESTION_WAIT
-                while not question_visible():
-                    if time.perf_counter() > end:
-                        log("Question de surnom non vue : je continue quand même")
-                        break
-                    _wait(0.1)
-        _tap(key, pause * scale)
 
 
 def _force_foreground(hwnd: int) -> bool:
@@ -278,153 +226,11 @@ def press_combo(combo: str) -> None:
         _restore_focus(prev)
 
 
-def _shiny_template():
-    tpl = ivcheck._template(LEGEND_SHINY_TEMPLATE)
-    if tpl is None:
-        raise SystemExit(f"Image manquante : {os.path.join(TEMPLATES_DIR, LEGEND_SHINY_TEMPLATE)} "
-                         "(forme de l'étoile shiny, blanc sur noir), ou décoche « S'arrêter sur un shiny » dans l'onglet LÉGENDAIRE.")
-    return tpl
-
-
-def _star_masks(rgb) -> list:
-    """Masques binaires (255 = pixel de la couleur de l'étoile) de la zone : rouge, jaune/orangé, et « toute couleur vive ».
-    L'image iv_shiny.png est la FORME de l'étoile en blanc sur noir (comme iv_parfait.png) : on la compare à ces masques."""
-    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
-    h, s_, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
-    red = ((s_ >= 110) & (v >= 120) & ((h <= 10) | (h >= 165))).astype(np.uint8) * 255
-    anyc = ((s_ >= 90) & (v >= 110)).astype(np.uint8) * 255
-    return [red, ivcheck._yellow_mask(rgb), anyc]
-
-
-def read_shiny(rgb) -> tuple:
-    """(est_shiny, score) : cherche la forme de l'étoile (iv_shiny.png) dans LEGEND_SHINY_REGION de la 1re page du résumé.
-    On garde le meilleur score parmi plusieurs masques de couleur : mieux vaut un arrêt à tort qu'un shiny raté."""
-    tpl = _shiny_template()
-    tpl = (tpl > 127).astype(np.uint8) * 255
-    # la page Résumé est retrouvée sur l'image (mot « RÉSUMÉ », toute la largeur) puis ramenée à la taille de référence : l'étoile se cherche à l'échelle 1
-    info = shiny_mod.read_page(rgb)
-    panel = info["panel"] if info["on_page"] else shiny_mod.page_panel(rgb)
-    canon = panel.canonical(rgb)
-    crop = ivcheck._crop(canon, LEGEND_SHINY_REGION, panel=layout.Panel(1.0, 0.0, 0.0, True))
-    best = 0.0
-    for mask in _star_masks(crop):
-        score, _scale, _loc = layout.find(mask, tpl, hint=1.0, conf=LEGEND_SHINY_CONF)
-        best = max(best, score)
-    if info.get("on_page"):                                  # lecture par la FORME de l'étoile (shiny.star_match) : insensible à la couleur de la barre du nom
-        if info["star"] >= shiny_mod.SHINY_STAR_CONF:
-            return True, max(best, info["star"])
-    return best >= LEGEND_SHINY_CONF, best
-
-
-def iv_wanted(info: dict, st: dict) -> bool:
-    """True si les IV lus correspondent au critère choisi dans le menu (stats imposées, sinon nombre minimal de stats à 31)."""
-    if st["stats"]:
-        return all(info["stats"][_STAT_NAMES.index(n)] for n in st["stats"])
-    return st["min"] > 0 and info["perfect"] >= st["min"]
-
-
-def _use_iv(st: dict) -> bool:
-    return st["iv"] and bool(st["stats"] or st["min"] > 0)
-
-
-def _hud_iv(info, head) -> None:
-    rows = [{"g": None, "s": list(info["values"]) if info else [None] * 6, "n": info["perfect"] if info else None}]
-    ivcheck._push(rows, iv_head=head)
-
-
 def _found(attempt: int, why: str) -> None:
     msg = f"{why} (tentative {attempt}). Je m'arrête : les menus restent ouverts."
     print("\n=== " + msg + " ===")
-    log("Reset légendaire : " + msg)
+    log("Chasse : " + msg)
     ui_set(state="done", title=why, action=msg)
     notify("jackpot")
 
 
-def run() -> None:
-    """Boucle principale du mode Reset légendaire. Les critères (shiny, IV) et les pauses se règlent dans l'onglet LÉGENDAIRE du menu."""
-    st = cfg.snapshot()
-    if st["shiny"]:
-        _shiny_template()                                   # échoue tout de suite si l'image manque
-    if not st["shiny"] and not _use_iv(st):
-        raise SystemExit("Aucun critère d'arrêt actif (onglet LÉGENDAIRE : shiny et/ou IV) : je resetterais sans fin.")
-    ui_set(state="run", title="Reset légendaire", label="Tentatives", value=0, total=LEGEND_MAX_RESETS,
-           footer="", phase=None, p_total=None, mirror=False, show_count=True, steps_per_egg=1, ivs=None, iv_head=None)
-    print(f"Démarrage dans {LEGEND_START_DELAY:.0f} secondes... place-toi devant le légendaire, jeu au premier plan.")
-    crit = f"{'shiny' if st['shiny'] else '(shiny ignoré)'} / IV : {cfg.describe(st) if _use_iv(st) else 'ignorés'}"
-    print("Arrêt sur : " + crit)
-    log(f"Reset légendaire : {crit}, reset={RESET_KEY}")
-    _wait(LEGEND_START_DELAY)
-
-    for attempt in range(1, LEGEND_MAX_RESETS + 1):
-        check_stop()
-        st = cfg.snapshot()                                 # réglages du menu : pris en compte à chaque tentative
-        if not st["shiny"] and not _use_iv(st):
-            raise SystemExit("Plus aucun critère d'arrêt actif : j'arrête avant de resetter sans fin.")
-        print(f"--- Tentative {attempt} ---")
-        ui_set(value=attempt, action=f"Tentative {attempt} : séquence en cours...", footer=f"Tentative {attempt}")
-
-        _play_sequence(st["scale"])                         # séquence devant le légendaire (avec surveillance de la question de surnom)
-        for key in LEGEND_OPEN_SEQUENCE:                    # o, Droite, E, E : 1re page du résumé
-            ivcheck._press(key)
-
-        # --- shiny (1re page du résumé)
-        shiny, score = (False, 0.0)
-        if st["shiny"]:
-            shiny, score = read_shiny(ivcheck._grab())
-            print(f"  Shiny : {'OUI' if shiny else 'non'} (confiance {score:.2f}, seuil {LEGEND_SHINY_CONF:.2f})")
-            log(f"Tentative {attempt} : shiny={shiny} ({score:.2f})")
-            if shiny:
-                _found(attempt, "SHINY TROUVÉ !")
-                return
-
-        # --- IV (page Stats)
-        if _use_iv(st):
-            ivcheck._press(IV_STATS_KEY)
-            info = ivcheck._read_with_retry()
-            if not info["on_page"]:
-                save_debug("legend_iv_page")
-                notify("alert")
-                _hud_iv(None, ("lecture impossible", "error"))
-                raise SystemExit("Page IV non reconnue : je ne reset pas dans le doute et je m'arrête (voir ./debug/).")
-            found = " ".join(f"{_STAT_NAMES[k]}={v}" for k, v in enumerate(info["values"]))
-            print(f"  IV : {info['perfect']} stat(s) à 31 [{found}]")
-            log(f"Tentative {attempt} : IV {info['perfect']}x31 ({found})")
-            if iv_wanted(info, st):
-                _hud_iv(info, ("IV VOULUS TROUVÉS !", "gold"))
-                _found(attempt, "IV VOULUS TROUVÉS !")
-                return
-            _hud_iv(info, (f"aucun · {info['perfect']}×31", "none"))
-
-        # --- rien d'intéressant : on referme, on reset, on recommence
-        ui_set(action="Pas ce qu'il faut : Retour x4 puis reset...")
-        for key in LEGEND_CLOSE_SEQUENCE:
-            _tap(key, LEGEND_CLOSE_DELAY * st["scale"])
-        press_combo(RESET_KEY)
-        _wait(RESET_CONFIRM_DELAY * st["scale"])
-        _tap(RESET_CONFIRM_KEY, st["reset_wait"])
-
-    ui_set(state="done", title="Limite de tentatives atteinte")
-    print(f"{LEGEND_MAX_RESETS} tentatives sans résultat : j'arrête.")
-    notify("done")
-
-
-def legend_shiny_now() -> None:
-    """--legend-shiny-now : teste la détection du shiny sur la 1re page du résumé actuellement affichée."""
-    print("Analyse dans 3 secondes : affiche la 1re page du résumé du Pokémon (avec l'icône shiny si possible).")
-    time.sleep(3)
-    rgb = ivcheck._grab()
-    shiny, score = read_shiny(rgb)
-    ivcheck._annotated(rgb, "shiny_now", [("shiny", shiny_mod.page_panel(rgb).frac_box(rgb.shape, LEGEND_SHINY_REGION), (0, 215, 255))])
-    print(f"Shiny : {'OUI' if shiny else 'non'} (confiance {score:.2f}, seuil {LEGEND_SHINY_CONF:.2f}).")
-    print("Si l'étoile n'est pas reconnue : le cadre de l'image annotée (./debug/) doit l'entourer -> ajuste LEGEND_SHINY_REGION ; "
-          "sinon baisse LEGEND_SHINY_CONF.")
-
-
-def legend_question_now() -> None:
-    """--legend-question-now : teste la détection de la question « Give a nickname ... ? » sur l'écran actuel."""
-    print("Analyse dans 3 secondes : affiche la question de surnom, puis relance sur un autre écran pour comparer.")
-    time.sleep(3)
-    rgb = ivcheck._grab()
-    r = question_score(rgb)
-    ivcheck._annotated(rgb, "question_now", [("texte", layout.frac_box(rgb.shape, LEGEND_QUESTION_REGION, "left"), (255, 0, 255))])
-    print(f"Question de surnom : {'OUI' if r >= LEGEND_QUESTION_CONF else 'non'} (confiance {r:.2f}, seuil {LEGEND_QUESTION_CONF:.2f})")

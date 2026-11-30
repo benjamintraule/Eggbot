@@ -56,17 +56,6 @@ def crop(arr: np.ndarray, region, anchor: str = "center"):
     return arr[y0:y1, x0:x1], x0, y0
 
 
-def point(shape, fx: float, fy: float, anchor: str = "center") -> Tuple[float, float]:
-    h, w = shape[:2]
-    return x_of(w, h, fx, anchor), fy * h
-
-
-def to_fraction(shape, x: float, y: float) -> Tuple[float, float]:
-    """Pixel -> fraction de l'image (largeur, hauteur) : sert aux clics (frac_to_screen)."""
-    h, w = shape[:2]
-    return x / max(1, w), y / max(1, h)
-
-
 def frac_box(shape, region, anchor: str = "center"):
     """Comme box() mais rendu en fractions de la VRAIE image (pour dessiner les zones sur une capture annotée)."""
     h, w = shape[:2]
@@ -200,24 +189,3 @@ def find(img: np.ndarray, tpl: np.ndarray, scales=None, hint: Optional[float] = 
 _ANCHOR_MEMO = {}
 
 
-def pick_anchor(key: str, size, scorer, anchors=("right", "center", "left"), good: float = 0.0):
-    """Choisit l'ancre d'un élément d'interface dont on ne connaît pas le comportement : essaie chaque ancre, garde celle dont `scorer(anchor)`
-    est la plus haute (>= good), et s'en souvient pour cette taille de fenêtre. Retourne (ancre, score) ; (None, -1) si aucune ne convient."""
-    memo = _ANCHOR_MEMO.get((key, tuple(size)))
-    if memo is not None:
-        sc = scorer(memo)
-        if sc >= good:
-            return memo, sc
-    best, best_s = None, -1.0
-    for a in anchors:
-        sc = scorer(a)
-        if sc > best_s:
-            best, best_s = a, sc
-    if best is not None and best_s >= good:
-        _ANCHOR_MEMO[(key, tuple(size))] = best
-        return best, best_s
-    return None, best_s
-
-
-def forget_anchors() -> None:
-    _ANCHOR_MEMO.clear()

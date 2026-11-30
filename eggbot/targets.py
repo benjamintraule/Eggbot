@@ -1,4 +1,4 @@
-"""Cibles IV du Breed 6IV : des règles « sexe + nombre minimum d'IV à 31 (+ stats obligatoires) ».
+"""Cibles IV du Breed express : des règles « sexe + nombre minimum d'IV à 31 (+ stats obligatoires) ».
 
 Exemple : règle 1 = mâle avec au moins 3 IV à 31, règle 2 = femelle avec au moins 4 IV à 31.
 Le bot s'arrête dès qu'un Pokémon remplit UNE des règles (un 6 IV et, au choix, un shiny l'arrêtent toujours aussi).

@@ -5,7 +5,7 @@ Fonctionnement
       1. écrite dans eggbot.config ET dans tous les modules eggbot déjà chargés (ils ont copié la constante avec « from .config import * »),
          donc le bot la lit à sa prochaine utilisation ;
       2. enregistrée dans live_settings.json (relue par config.py au lancement suivant).
-  - Préfixes spéciaux :  "rt:xxx" = interrupteur RUNTIME (non enregistré, comme avant) ;  "lc:xxx" = réglage du Reset légendaire (legend_settings.json).
+  - Préfixes spéciaux :  "rt:xxx" = interrupteur RUNTIME (non enregistré, comme avant) ;  "lc:xxx" = pauses des modes avec reset (legend_settings.json).
   - restart=True : la valeur est enregistrée mais ne s'applique qu'au prochain lancement.
   - scaled=True  : durée calculée à partir de la vitesse du jeu. Si tu changes la vitesse, ces réglages manuels sont effacés pour retrouver l'échelle.
 
@@ -31,7 +31,7 @@ _version = 0                       # +1 à chaque changement : le HUD ne se rede
 
 
 class P:
-    """Un réglage : clé, libellé, type (int / float / bool / choice / stats), bornes, pas, aide courte."""
+    """Un réglage : clé, libellé, type (int / float / bool / choice), bornes, pas, aide courte."""
     __slots__ = ("key", "label", "kind", "lo", "hi", "step", "hint", "restart", "scaled")
 
     def __init__(self, key, label, kind="float", lo=0, hi=1, step=1, hint="", restart=False, scaled=False):
@@ -63,8 +63,10 @@ SUBTABS = {
         _i("EGGS_TARGET", "Oeufs gardés dans l'équipe", 1, 5, hint="plafonné par la taille de l'équipe"),
         _i("EGGS_PER_BATCH", "Oeufs par lot", 1, 30, hint="éclosions avant la pause / le contrôle", restart=True),
         _i("PARTY_OTHER_MONS", "Pokémon fixes dans l'équipe", 0, 5, hint="ton Pokémon Corps Ardent, etc."),
-        _i("MAX_BATCHES", "Nombre de lots maximum", 1, 999, 1, "arrêt de sécurité"),
-        _i("COLLECT_MAX_TRIPS", "Allers-retours max (prise)", 10, 999, 10, "mode Prendre les oeufs"),
+    )),
+    "limits": ("Limites", (                                  # affiché dans l'onglet Règles du Breed express / shiny (pas dans Réglages)
+        _b("EXPRESS_LIMIT_LOTS", "Limiter le nombre de lots", "sinon : continue jusqu'à trouver"),
+        _i("EXPRESS_MAX_LOTS", "Nombre de lots maximum", 1, 99999, 10, "arrêt si rien trouvé"),
     )),
     "ride": ("Trajets", (
         _i("GAME_SPEED", "Vitesse du jeu", 1, 8, hint="ou sélecteur x1-x4 en haut du HUD"),
@@ -116,7 +118,6 @@ SUBTABS = {
         _b("IV_GENDER_ALL", "Sexe de chaque Pokémon", "sinon : seulement le 1er"),
         _b("IV_CHECK_SHINY", "Lire l'étoile shiny"),
         _b("rt:fly_menu", "Pokémon avec Vol", "Résumé = 2e entrée du menu"),
-        _f("IV_KEY_DELAY", "Pause après chaque touche", 0.1, 1.5, 0.05, "menus qui s'animent"),
         _f("IV_PAGE_CONF", "Confiance : page IV", 0.5, 0.95, 0.01),
         _f("IV_MATCH_CONF", "Confiance : « Parfait »", 0.5, 0.95, 0.01),
     )),
@@ -126,12 +127,6 @@ SUBTABS = {
         _f("HUD_SHINY_INTERVAL", "Pause entre captures", 0.05, 1.0, 0.05),
     )),
     # ---------- chasse : reset
-    "legstop": ("Arrêt", (
-        P("lc:shiny", "S'arrêter sur un shiny", "bool"),
-        P("lc:iv", "Contrôler aussi les IV", "bool"),
-        P("lc:stats", "Stats à 31 voulues", "stats"),
-        P("lc:min", "Minimum de stats à 31", "int", 0, 6, 1, "si aucune stat cochée (6 = 6 IV)"),
-    )),
     "reset": ("Reset", (
         P("lc:scale", "Vitesse des pauses", "float", 0.3, 3.0, 0.1, "× séquence (0.5 = 2x plus vite)"),
         P("lc:reset_wait", "Attente après le reset", "float", 0.5, 60.0, 0.5, "redémarrage du jeu"),
@@ -141,14 +136,6 @@ SUBTABS = {
         _b("RESET_RESTORE_FOCUS", "Rendre le focus après"),
         _f("RESET_CONFIRM_DELAY", "Pause avant « y »", 0.2, 3.0, 0.1),
     )),
-    "legtune": ("Séquence", (
-        _f("LEGEND_START_DELAY", "Délai avant départ", 0.0, 10.0, 1.0),
-        _i("LEGEND_MAX_RESETS", "Tentatives maximum", 100, 99999, 100, "arrêt de sécurité"),
-        _f("LEGEND_BACK_HOLD", "Durée d'un Retour", 0.0, 0.50, 0.05, "monte si des Retour sont ratés"),
-        _i("LEGEND_BACK_RETRIES", "Nouveaux essais d'un Retour", 0, 4),
-        _f("LEGEND_QUESTION_WAIT", "Attente de la question", 0.0, 10.0, 0.5, "surnom : 0 = désactivé"),
-        _f("LEGEND_SHINY_CONF", "Confiance : étoile shiny", 0.5, 0.95, 0.01),
-    )),
     # ---------- chasse : combat / herbes
     "shunt": ("Combat", (
         _f("SHUNT_STAR_CONF", "Confiance : étoile", 0.5, 0.95, 0.01, "sans étoile ≈ 0.5, avec ≈ 0.9"),
@@ -156,16 +143,6 @@ SUBTABS = {
         _f("SHUNT_BATTLE_TIMEOUT", "Attente max du combat", 5.0, 60.0, 1.0, "sinon : arrêt sans reset"),
         _f("SHUNT_POLL", "Intervalle de contrôle", 0.05, 0.50, 0.05),
         _i("SHUNT_MAX_RESETS", "Rencontres maximum", 100, 99999, 100, "arrêt de sécurité"),
-    )),
-    "grass": ("Marche", (
-        _f("GRASS_TAP", "Appui d'un pas", 0.02, 0.20, 0.01, "voir --grass-step-test"),
-        _f("GRASS_STEP_WAIT", "Pause après un pas", 0.10, 1.00, 0.05),
-        _f("GRASS_START_DELAY", "Délai avant départ", 0.0, 10.0, 1.0),
-        _i("GRASS_LOST_LIMIT", "Contrôles sans herbe", 1, 60, 1, "avant l'arrêt"),
-        _i("GRASS_MAX_ENCOUNTERS", "Rencontres maximum", 100, 99999, 100),
-        _f("GRASS_FLEE_TIMEOUT", "Attente max après fuite", 5.0, 40.0, 1.0),
-        _f("GRASS_DISMISS_EVERY", "E toutes les", 0.5, 3.0, 0.5, "messages de fuite"),
-        _i("GRASS_STAR_SAMPLES", "Captures pour l'étoile", 1, 8),
     )),
     "honey": ("Miel", (
         _f("HONEY_PAUSE_I", "Pause après I", 0.10, 2.00, 0.05, "ouverture de l'inventaire"),
@@ -192,21 +169,6 @@ SUBTABS = {
         _f("BUYHONEY_START_DELAY", "Délai avant départ", 0.0, 10.0, 1.0),
         _i("BUYHONEY_MAX_CYCLES", "Séquences maximum", 0, 99999, 10, "0 = illimité"),
     )),
-    "grassdet": ("Herbes", (
-        _f("GRASS_TILE_MIN_PCT", "Seuil d'une case (%)", 1.0, 30.0, 0.5, "monte : plus strict (herbes d'à côté)"),
-        _f("GRASS_TILE_CORE", "Zone mesurée dans la case", 0.15, 0.45, 0.05, "±N case autour du centre"),
-        _f("GRASS_MEMORY", "Mémoire entre captures", 0.0, 0.99, 0.05, "les croix clignotent"),
-        _i("GRASS_SPARKLE_MIN_COUNT", "Croix minimum du nuage", 2, 30),
-        _f("GRASS_MOVE_THRESH", "Seuil de mouvement", 0.5, 8.0, 0.5, "détection d'obstacle"),
-    )),
-    "grasscol": ("Couleur", (
-        _i("GRASS_SPARKLE_VMIN", "Luminosité minimale", 60, 230, 5, "baisse-la si rien n'est vu"),
-        _i("GRASS_SPARKLE_CONTRAST", "Contraste minimal", 10, 120, 5, "croix vs herbe autour"),
-        _i("GRASS_HUE_MIN", "Teinte min", 0, 60, 1, "jaune pâle ≈ 28"),
-        _i("GRASS_HUE_MAX", "Teinte max", 10, 90, 1),
-        _i("GRASS_SAT_MIN", "Saturation min", 0, 200, 5, "exclut le blanc / beige"),
-        _i("GRASS_SAT_MAX", "Saturation max", 50, 255, 5, "exclut le jaune vif"),
-    )),
 }
 
 _BY_KEY = {p.key: p for _t, ps in SUBTABS.values() for p in ps}
@@ -217,9 +179,8 @@ _SAVED = {}                      # valeurs enregistrées (clé config -> valeur)
 # Pauses d'attente FIXES (réglées pour REF_SPEED). Les déplacements (TIME_K) sont gérés à part. RESET_CONFIRM_DELAY n'y est pas : legend_cfg lui applique déjà le facteur.
 PAUSE_KEYS = ("EGG_TURN_SECONDS", "EGG_TALK_DELAY", "EGG_AFTER_TALK_SECONDS", "EGG_TALK_MAX_DELAY", "EGG_TALK_NOARROW_EXTRA", "EGG_PC_MSG_PAUSE_BEFORE",
               "EGG_PC_MSG_PAUSE_AFTER", "EGG_RECEIVED_EXTRA", "EGG_PC_MSG_WAIT", "EGG_DIALOG_WAIT", "RIDE_ARRIVAL_CHECK_SECONDS", "HATCH_QUESTION_DELAY",
-              "HATCH_END_DELAY", "HATCH_FIRST_GAP", "HATCH_PRESS_MIN_GAP", "HATCH_QUESTION_WAIT", "HATCH_VERIFY_SECONDS", "HATCH_READY_MAX", "IV_KEY_DELAY",
-              "IV_CLOSE_DELAY", "IV_MAX_WAIT", "IV_NOCHANGE_WAIT", "SHUNT_BATTLE_TIMEOUT", "GRASS_STEP_WAIT",
-              "GRASS_FLEE_TIMEOUT", "HONEY_PAUSE_I", "HONEY_PAUSE_E1", "HONEY_PAUSE_E2", "HONEY_BATTLE_WAIT",
+              "HATCH_END_DELAY", "HATCH_FIRST_GAP", "HATCH_PRESS_MIN_GAP", "HATCH_QUESTION_WAIT", "HATCH_VERIFY_SECONDS", "HATCH_READY_MAX",
+              "IV_MAX_WAIT", "IV_NOCHANGE_WAIT", "SHUNT_BATTLE_TIMEOUT", "GRASS_FLEE_TIMEOUT", "HONEY_PAUSE_I", "HONEY_PAUSE_E1", "HONEY_PAUSE_E2", "HONEY_BATTLE_WAIT",
               "BUYHONEY_PAUSE_E1", "BUYHONEY_PAUSE_DOWN", "BUYHONEY_PAUSE_E2", "BUYHONEY_PAUSE_E3", "BUYHONEY_PAUSE_LOOP")
 PAUSE_SEQS = ()   # [(touche, pause), ...]
 _PAUSE_REF = {k: getattr(C, k) for k in PAUSE_KEYS if hasattr(C, k)}                  # valeurs « à REF_SPEED » (celles que tu règles et vois)
@@ -368,8 +329,6 @@ def default(key: str):
 
 
 def is_modified(key: str) -> bool:
-    if key.endswith(":stats"):
-        return bool(legend_cfg.snapshot()["stats"])
     return get(key) != default(key)
 
 
@@ -470,29 +429,12 @@ def cycle(key: str) -> None:
 
 
 def reset(key: str) -> None:
-    if key.endswith(":stats"):
-        legend_cfg.clear_stats()
-        _bump_version()
-        return
     set_value(key, _default_of(key))
 
 
 def reset_tab(tab: str) -> None:
     for p in SUBTABS[tab][1]:
         reset(p.key)
-
-
-def reset_all() -> None:
-    for p in list(_BY_KEY.values()):
-        if not p.key.startswith("rt:"):
-            reset(p.key)
-    _SAVED.clear()
-    _save_file()
-    _bump_version()
-
-
-def keys_for(tabs) -> list:
-    return [p.key for t in tabs for p in SUBTABS[t][1]]
 
 
 def _load_saved() -> None:

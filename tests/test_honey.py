@@ -88,13 +88,5 @@ check(calls == [("combo", "ctrl+r"), ("tap", "y")] * 2, f"Miel : reset Ctrl+R pu
 check(state["fled"] == 5, f"Miel : 5 fuites, puis arrêt sur le shiny (fuites : {state['fled']})")
 check(C.HONEY_RESET_EVERY == 100, "Miel : reset tous les 100 essais par défaut")
 
-# ---- Chasse herbes : vérification d'un pas avec les croix d'étincelles
-geo = gh.Geo(gh._cfg(), 2347, 1350)
-pb = np.array([[800, 600], [955, 640], [840, 730], [1010, 790], [1100, 610]], float)       # croix irrégulières (une grille régulière serait ambiguë)
-moved = pb + np.array([-geo.tw, 0.0])                                # le perso va à droite : le décor défile vers la gauche
-check(gh._moved_by_points(pb, moved, "right", geo) is True, "croix décalées d'une case : pas réussi")
-check(gh._moved_by_points(pb, pb.copy(), "right", geo) is False, "croix aux mêmes endroits : pas bloqué")
-check(gh._moved_by_points(pb[:1], pb[:1], "right", geo) is None, "trop peu de croix : indécis")
-
 print("\nRÉSULTAT : " + ("tout est bon" if not bad else f"{len(bad)} échec(s) : {bad}"))
 sys.exit(1 if bad else 0)

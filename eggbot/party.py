@@ -142,20 +142,6 @@ def stable_state(samples: int = 3, gap: float = 0.10):
     return vals[0] if len(set(vals)) == 1 else None
 
 
-def stable_eggs(samples: int = 3, gap: float = 0.10):
-    """Plusieurs lectures espacées : retourne le nombre d'oeufs seulement si TOUTES sont d'accord (sinon None = on ne touche à rien).
-    Évite de se tromper pendant une animation, un fondu ou le dialogue du monsieur."""
-    vals = []
-    for i in range(max(1, samples)):
-        v = read_eggs()
-        if v is None:
-            return None
-        vals.append(v)
-        if i < samples - 1:
-            time.sleep(gap)
-    return vals[0] if len(set(vals)) == 1 else None
-
-
 if __name__ == "__main__":        # python -m eggbot.party capture.png
     from PIL import Image
     path = sys.argv[1] if len(sys.argv) > 1 else "capture.png"
