@@ -278,8 +278,33 @@ def _content_box(img, box):
     return _BARS["box"] or box
 
 
+# Capture : UNE seule à la fois. La surveillance de la vitesse (speedread.py) capture aussi l'écran, depuis un autre fil ; deux captures
+# simultanées faisaient échouer Windows (« win32ui.error: CreateCompatibleDC failed », arrêt de la Chasse herbes miel le 30/11).
+_GRAB_LOCK = threading.Lock()
+_GRAB_ERRORS = tuple(e for e in (getattr(win32ui, "error", None), getattr(win32gui, "error", None), OSError)
+                     if isinstance(e, type) and issubclass(e, BaseException))
+_GRAB_TRIES = 4
+
+
 def _grab_raw():
-    """Capture BRUTE de la fenêtre entière (barre de titre et bordures comprises) + sa géométrie. Retourne (image PIL, rect, hwnd)."""
+    """Capture BRUTE de la fenêtre entière (barre de titre et bordures comprises) + sa géométrie. Retourne (image PIL, rect, hwnd).
+    Un refus passager de Windows (ressources graphiques momentanément indisponibles) est réessayé quelques fois avant d'abandonner."""
+    for attempt in range(1, _GRAB_TRIES + 1):
+        try:
+            with _GRAB_LOCK:
+                return _grab_raw_once()
+        except _GRAB_ERRORS as e:
+            if attempt == _GRAB_TRIES:
+                raise
+            try:
+                from .logger import log
+                log(f"Capture refusée par Windows ({e!r}) : nouvel essai {attempt}/{_GRAB_TRIES - 1}")
+            except Exception:
+                pass
+            time.sleep(0.05 * attempt)
+
+
+def _grab_raw_once():
     w = game_window()
     hwnd = w._hWnd
     if not BACKGROUND_MODE:
@@ -291,20 +316,28 @@ def _grab_raw():
     rect = win32gui.GetWindowRect(hwnd)
     l, t, r, b = rect
     width, height = r - l, b - t
-    hdc = win32gui.GetWindowDC(hwnd)
-    src = win32ui.CreateDCFromHandle(hdc)
-    mem = src.CreateCompatibleDC()
-    bmp = win32ui.CreateBitmap()
-    bmp.CreateCompatibleBitmap(src, width, height)
-    mem.SelectObject(bmp)
-    ctypes.windll.user32.PrintWindow(hwnd, mem.GetSafeHdc(), 2)    # 2 = PW_RENDERFULLCONTENT
-    info = bmp.GetInfo()
-    raw = bmp.GetBitmapBits(True)
-    img = Image.frombuffer("RGB", (info["bmWidth"], info["bmHeight"]), raw, "raw", "BGRX", 0, 1)
-    win32gui.DeleteObject(bmp.GetHandle())
-    mem.DeleteDC()
-    src.DeleteDC()
-    win32gui.ReleaseDC(hwnd, hdc)
+    hdc = src = mem = bmp = None
+    try:                                                         # tout ce qui est créé est TOUJOURS rendu à Windows, même en cas d'échec
+        hdc = win32gui.GetWindowDC(hwnd)
+        src = win32ui.CreateDCFromHandle(hdc)
+        mem = src.CreateCompatibleDC()
+        bmp = win32ui.CreateBitmap()
+        bmp.CreateCompatibleBitmap(src, width, height)
+        mem.SelectObject(bmp)
+        ctypes.windll.user32.PrintWindow(hwnd, mem.GetSafeHdc(), 2)    # 2 = PW_RENDERFULLCONTENT
+        info = bmp.GetInfo()
+        raw = bmp.GetBitmapBits(True)
+        img = Image.frombuffer("RGB", (info["bmWidth"], info["bmHeight"]), raw, "raw", "BGRX", 0, 1)
+    finally:
+        for release in ((lambda: win32gui.DeleteObject(bmp.GetHandle())) if bmp is not None else None,
+                        mem.DeleteDC if mem is not None else None,
+                        src.DeleteDC if src is not None else None,
+                        (lambda: win32gui.ReleaseDC(hwnd, hdc)) if hdc is not None else None):
+            if release is not None:
+                try:
+                    release()
+                except Exception:
+                    pass
     return img, rect, hwnd
 
 

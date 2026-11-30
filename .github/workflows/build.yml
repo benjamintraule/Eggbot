@@ -28,7 +28,7 @@ jobs:
         shell: bash
         run: |
           fail=0
-          for t in test_framing test_autoscale test_hud_and_winio test_honey test_oh_iv test_ui test_native test_reports test_man_tracking test_updater; do
+          for t in test_framing test_autoscale test_hud_and_winio test_honey test_fuite test_capture test_oh_iv test_ui test_native test_reports test_man_tracking test_updater; do
             echo "=== $t ==="
             python tests/$t.py || { echo "ECHEC : $t"; fail=1; }
           done
