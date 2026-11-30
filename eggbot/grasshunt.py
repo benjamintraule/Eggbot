@@ -901,6 +901,42 @@ def _back_to_map(c) -> bool:
     return False
 
 
+def flee_to_map(c, find_star, tag: str, tries: int = 3) -> str:
+    """Fuit et attend la carte. Retourne "fled", ou "shiny" si une étoile apparaît entre deux essais.
+    Combat double (2 Pokémon sauvages) : l'intro est plus longue ; le clic sur FUITE peut tomber pendant une animation, le menu disparaît
+    un instant puis REVIENT. Avant, le bot s'arrêtait (« retour sur la carte non reconnu ») : maintenant il revérifie l'étoile (le 2e Pokémon
+    peut apparaître en retard) puis refuit, jusqu'à `tries` fois."""
+    for attempt in range(1, tries + 1):
+        if not _flee(c):
+            save_debug(f"{tag}_fuite_impossible")
+            notify("alert")
+            raise SystemExit("La fuite n'a eu aucun effet (clic sur FUITE sans résultat) : je m'arrête. Voir ./debug/ ; réglage : GRASS_FLEE_BUTTON, GRASS_FLEE_METHODS ou GRASS_FLEE_KEYS.")
+        if _back_to_map(c):
+            if attempt > 1:
+                log(f"Fuite réussie au {attempt}e essai")
+            return "fled"
+        if not battle_menu(_grab(), c) or attempt == tries:
+            break
+        log(f"Menu de combat revenu après la fuite (essai {attempt}/{tries}, combat double ?) : je revérifie l'étoile puis je refuis")
+        ui_set(action=f"Combat toujours là : nouvel essai de fuite ({attempt + 1}/{tries})")
+        _wait(0.4)
+        if find_star():
+            return "shiny"
+    save_debug(f"{tag}_retour_carte")
+    notify("alert")
+    raise SystemExit("Retour sur la carte non reconnu après la fuite : je m'arrête (voir ./debug/).")
+
+
+def _stars_now(c) -> list:
+    """Étoile shiny sur quelques captures (même nombre que la recherche normale)."""
+    for _k in range(max(1, c["star_samples"])):
+        stars = battle_stars(_grab(), c)
+        if stars:
+            return stars
+        _wait(c["star_gap"])
+    return []
+
+
 # ---------------------------------------------------------------- rencontre
 def _encounter(n: int, c) -> str:
     """Gère une rencontre. Renvoie \"shiny\" (le bot doit s'arrêter), \"fled\" ou \"false_alarm\"."""
@@ -937,20 +973,14 @@ def _encounter(n: int, c) -> str:
         return "shiny"
     ui_set(action=f"Rencontre {n} : pas de shiny, fuite...")
     t2 = time.perf_counter()
-    ok_flee = _flee(c)
+    res = flee_to_map(c, lambda: _stars_now(c), "grass")
     _prof("fuite", t2)
-    if not ok_flee:
-        save_debug("grass_fuite_impossible")
-        notify("alert")
-        raise SystemExit("La fuite n'a eu aucun effet (clic sur FUITE sans résultat) : je m'arrête. Voir ./debug/ ; réglage : GRASS_FLEE_BUTTON, GRASS_FLEE_METHODS ou GRASS_FLEE_KEYS.")
-    t3 = time.perf_counter()
-    ok_back = _back_to_map(c)
-    _prof("retour", t3)
-    if not ok_back:
-        save_debug("grass_retour_carte")
-        notify("alert")
-        raise SystemExit("Retour sur la carte non reconnu après la fuite : je m'arrête (voir ./debug/).")
-    return "fled"
+    if res == "shiny":
+        try:
+            save_debug("shiny_herbes")
+        except Exception:
+            pass
+    return res
 
 
 def run() -> None:

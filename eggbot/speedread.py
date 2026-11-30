@@ -255,14 +255,9 @@ def _watch_tick(rgb, state: dict) -> None:
     if key != _WATCH["logged"]:                                             # une ligne de journal à chaque CHANGEMENT de lecture (pas à chaque tour)
         _WATCH["logged"] = key
         log(f"Surveillance vitesse : {info['state']} -> {speed} (score {info['score']:.2f}, badge {info['badge']})")
-    if speed is None:
-        now = time.time()
-        if _WATCH["dbg"] < 5 and now - _WATCH["dbg_t"] > 30:                # badge introuvable : on garde jusqu'à 5 images debug pour voir où le bot cherche
-            _WATCH["dbg"] += 1
-            _WATCH["dbg_t"] = now
-            analyse(rgb, save=True)
-        state["pending"], state["count"] = None, 0
-        return
+    if speed is None:                                                       # badge caché (combat, menu...) : normal, on ne touche à rien.
+        state["pending"], state["count"] = None, 0                         # Pas d'image debug ici (elles s'accumulaient à chaque combat) :
+        return                                                              # le test « Vitesse du jeu » d'Outils en enregistre une à la demande.
     if speed == settings.speed():
         state["pending"], state["count"] = None, 0
         return

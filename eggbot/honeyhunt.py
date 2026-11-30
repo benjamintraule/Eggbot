@@ -148,14 +148,17 @@ def run() -> None:
             notify("jackpot")
             return
         ui_set(action=f"Rencontre {n + 1} : pas de shiny, fuite...")
-        if not gh._flee(c):
-            save_debug("miel_fuite_impossible")
-            notify("alert")
-            raise SystemExit("La fuite n'a eu aucun effet (clic sur FUITE sans résultat) : je m'arrête. Voir ./debug/ ; réglage : GRASS_FLEE_BUTTON, GRASS_FLEE_METHODS ou GRASS_FLEE_KEYS.")
-        if not gh._back_to_map(c):
-            save_debug("miel_retour_carte")
-            notify("alert")
-            raise SystemExit("Retour sur la carte non reconnu après la fuite : je m'arrête (voir ./debug/).")
+        if gh.flee_to_map(c, lambda: _find_star(c), "miel") == "shiny":      # combat double : étoile vue entre deux essais de fuite
+            try:
+                save_debug("shiny_miel")
+            except Exception:
+                pass
+            msg = f"SHINY TROUVÉ ! (rencontre {n + 1}). Je m'arrête : le combat reste ouvert."
+            print("\n=== " + msg + " ===")
+            log("Chasse herbes miel : " + msg)
+            ui_set(state="done", title="SHINY TROUVÉ !", action=msg)
+            notify("jackpot")
+            return
         n += 1
         print(f"Rencontre {n} : pas de shiny, fuite.")
         log(f"Chasse herbes miel : rencontre {n} fuie")
