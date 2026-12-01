@@ -83,5 +83,68 @@ with mock.patch.object(winio, "win32gui", gui), mock.patch.object(winio, "win32u
         pass
 check(mem.DeleteDC.called and src.DeleteDC.called and gui.ReleaseDC.called, "échec au milieu de la capture : DC mémoire, DC fenêtre et DC Windows tous rendus")
 
+# 5. capture PARTAGÉE : 4 surveillances en même temps => bien moins de vraies captures, et jamais une image prise AVANT la demande
+n_real, starts = [0], []
+
+
+def counted_once():
+    t0 = time.perf_counter()
+    n_real[0] += 1
+    time.sleep(0.03)                    # une capture PrintWindow prend quelques dizaines de ms
+    return f"img{n_real[0]}", (0, 0, 1, 1), t0       # le 3e champ porte l'heure de début de la capture
+
+
+stale = []
+
+
+def watcher():
+    for _ in range(10):
+        t_req = time.perf_counter()
+        img, _r, t_start = winio._grab_raw()
+        if t_start < t_req:
+            stale.append((t_req, t_start))
+
+
+winio.CAPTURE_STATS.update(captures=0, shared=0)
+with mock.patch.object(winio, "_grab_raw_once", counted_once):
+    ths = [threading.Thread(target=watcher) for _ in range(4)]
+    [t.start() for t in ths]
+    [t.join() for t in ths]
+check(n_real[0] < 40 and winio.CAPTURE_STATS["shared"] > 0,
+      f"4 surveillances x 10 images : {n_real[0]} vraies captures au lieu de 40 ({winio.capture_stats_text()})")
+check(not stale, f"aucune image prise avant la demande ({len(stale)} image(s) trop vieille(s))")
+
+# 6. SHARED_CAPTURE = False : retour exact à l'ancien comportement (une capture par demande)
+n_real[0] = 0
+with mock.patch.object(winio, "_grab_raw_once", counted_once), mock.patch.object(winio, "SHARED_CAPTURE", False, create=True):
+    ths = [threading.Thread(target=lambda: [winio._grab_raw() for _ in range(3)]) for _ in range(3)]
+    [t.start() for t in ths]
+    [t.join() for t in ths]
+check(n_real[0] == 9, f"partage désactivé : une capture par demande ({n_real[0]}/9)")
+
+# 7. une capture qui échoue ne bloque pas les autres surveillances qui l'attendaient
+boom = [True]
+
+
+def fail_then_ok():
+    time.sleep(0.02)
+    if boom[0]:
+        boom[0] = False
+        raise ValueError("capture ratée")
+    return "ok", (0, 0, 1, 1), 1
+
+
+res7 = []
+with mock.patch.object(winio, "_grab_raw_once", fail_then_ok):
+    def w7():
+        try:
+            res7.append(winio._grab_raw()[0])
+        except ValueError:
+            res7.append("err")
+    ths = [threading.Thread(target=w7) for _ in range(3)]
+    [t.start() for t in ths]
+    [t.join(3) for t in ths]
+check(sorted(res7) == ["err", "ok", "ok"] and not any(t.is_alive() for t in ths), f"capture ratée : les autres continuent ({res7})")
+
 print("\nRÉSULTAT :", "tout est bon" if not FAILS else f"{len(FAILS)} échec(s) : {FAILS}")
 sys.exit(1 if FAILS else 0)

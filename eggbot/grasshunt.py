@@ -47,7 +47,10 @@ def _wait(seconds: float) -> None:
 
 
 def _grab() -> np.ndarray:
-    return np.array(grab_window().convert("RGB"))
+    """Capture en tableau RGB. L'image est déjà en RGB presque toujours : on la lit sans la recopier deux fois (convert + array = 2 copies
+    de ~10 Mo à chaque capture avant). Lecture seule : aucune fonction de ce fichier ne modifie l'image."""
+    img = grab_window()
+    return np.asarray(img if img.mode == "RGB" else img.convert("RGB"))
 
 
 def _crop(rgb, region, anchor: str = "center"):
@@ -234,10 +237,10 @@ def _back_to_map(c) -> bool:
     while time.perf_counter() < end:
         check_stop()
         rgb = _grab()
-        if overworld(rgb) and not battle_menu(rgb, c):
-            return True
-        if battle_menu(rgb, c):
+        if battle_menu(rgb, c):                           # test rapide d'abord (petite zone) : l'équipe n'est cherchée que si le combat est fini
             return False                                  # le combat est toujours là : la fuite n'a pas marché
+        if overworld(rgb):
+            return True
         if time.perf_counter() - last_e >= c["dismiss_every"]:
             key_press(KEYS["a"])
             last_e = time.perf_counter()
@@ -245,17 +248,30 @@ def _back_to_map(c) -> bool:
     return False
 
 
-def flee_to_map(c, find_star, tag: str, tries: int = 3) -> str:
+FLEE_TIMES = {"flee": 0.0, "back": 0.0}      # durées de la dernière fuite (s) : clic sur FUITE / retour sur la carte
+
+
+def flee_to_map(c, find_star, tag: str, tries: int = 3, strict: bool = True) -> str:
     """Fuit et attend la carte. Retourne "fled", ou "shiny" si une étoile apparaît entre deux essais.
     Combat double (2 Pokémon sauvages) : l'intro est plus longue ; le clic sur FUITE peut tomber pendant une animation, le menu disparaît
     un instant puis REVIENT. Avant, le bot s'arrêtait (« retour sur la carte non reconnu ») : maintenant il revérifie l'étoile (le 2e Pokémon
-    peut apparaître en retard) puis refuit, jusqu'à `tries` fois."""
+    peut apparaître en retard) puis refuit, jusqu'à `tries` fois.
+    strict=False : en cas d'échec, renvoie "failed" (capture dans ./debug/) au lieu d'arrêter le bot : l'appelant tente de se débloquer."""
+    FLEE_TIMES.update(flee=0.0, back=0.0)
     for attempt in range(1, tries + 1):
-        if not _flee(c):
+        t0 = time.perf_counter()
+        fled = _flee(c)
+        t1 = time.perf_counter()
+        FLEE_TIMES["flee"] += t1 - t0
+        if not fled:
             save_debug(f"{tag}_fuite_impossible")
+            if not strict:
+                return "failed"
             notify("alert")
             raise SystemExit("La fuite n'a eu aucun effet (clic sur FUITE sans résultat) : je m'arrête. Voir ./debug/ ; réglage : GRASS_FLEE_BUTTON, GRASS_FLEE_METHODS ou GRASS_FLEE_KEYS.")
-        if _back_to_map(c):
+        back = _back_to_map(c)
+        FLEE_TIMES["back"] += time.perf_counter() - t1
+        if back:
             if attempt > 1:
                 log(f"Fuite réussie au {attempt}e essai")
             return "fled"
@@ -267,6 +283,8 @@ def flee_to_map(c, find_star, tag: str, tries: int = 3) -> str:
         if find_star():
             return "shiny"
     save_debug(f"{tag}_retour_carte")
+    if not strict:
+        return "failed"
     notify("alert")
     raise SystemExit("Retour sur la carte non reconnu après la fuite : je m'arrête (voir ./debug/).")
 

@@ -100,6 +100,9 @@ _O = _load_overrides()
 # Limites : la fenêtre du jeu ne doit pas être réduite dans la barre des tâches, et le jeu doit accepter les touches
 # envoyées par messages Windows. Si le perso ne bouge pas du tout, mets BACKGROUND_MODE = False (ancien comportement).
 BACKGROUND_MODE = True
+# Capture partagée : quand plusieurs surveillances veulent une image en même temps, UNE seule capture sert à toutes (plus rapide,
+# plus réactif). L'image est toujours prise après la demande. Mets False pour revenir à « chacun sa capture » (ancien comportement).
+SHARED_CAPTURE = True
 WINDOW_TITLE = "Platinum Together"
 
 KEYS = {"up": "up", "down": "down", "left": "left", "right": "right",   # flèches

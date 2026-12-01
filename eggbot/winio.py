@@ -137,6 +137,7 @@ def begin_run() -> None:
     _stop_flag.clear()
     _pause_flag.clear()
     _active.set()
+    CAPTURE_STATS.update(captures=0, shared=0, ms=0.0)
 
 
 def end_run() -> None:
@@ -286,9 +287,60 @@ _GRAB_ERRORS = tuple(e for e in (getattr(win32ui, "error", None), getattr(win32g
 _GRAB_TRIES = 4
 
 
+# ---------------------------------------------------------------- capture PARTAGÉE
+# Plusieurs fils regardent le jeu en même temps (éclosion, monsieur, vitesse du jeu, vélo bloqué...). Avant, chacun prenait SA photo et
+# attendait son tour derrière les autres. Maintenant, quand un fil demande une image pendant qu'une capture est déjà en cours, il attend
+# simplement celle-ci au lieu d'en refaire une : UNE photo sert à tous ceux qui l'attendaient.
+# Garantie inchangée : l'image rendue a toujours été prise APRÈS la demande (jamais une vieille image d'avant un appui de touche).
+# Désactivable : SHARED_CAPTURE = False dans config.json (retour exact à l'ancien comportement).
+_SHARE = threading.Condition()
+_SHARED = {"frame": None, "t": float("-inf"), "busy": False}
+CAPTURE_STATS = {"captures": 0, "shared": 0, "ms": 0.0}
+
+
 def _grab_raw():
     """Capture BRUTE de la fenêtre entière (barre de titre et bordures comprises) + sa géométrie. Retourne (image PIL, rect, hwnd).
-    Un refus passager de Windows (ressources graphiques momentanément indisponibles) est réessayé quelques fois avant d'abandonner."""
+    Partagée entre les fils (voir plus haut) : l'image rendue a été prise après l'appel, mais peut servir à plusieurs appelants."""
+    if not globals().get("SHARED_CAPTURE", True):
+        return _grab_raw_direct()
+    t_req = time.perf_counter()
+    with _SHARE:
+        while True:
+            if _SHARED["frame"] is not None and _SHARED["t"] >= t_req:     # une capture commencée APRÈS ma demande vient de finir
+                CAPTURE_STATS["shared"] += 1
+                return _SHARED["frame"]
+            if not _SHARED["busy"]:                                        # personne ne capture : c'est moi qui m'y colle
+                _SHARED["busy"] = True
+                break
+            _SHARE.wait(2.0)                                               # une capture est en cours : j'attends la suivante
+    t0 = time.perf_counter()
+    try:
+        frame = _grab_raw_direct()
+    except BaseException:
+        with _SHARE:
+            _SHARED["busy"] = False
+            _SHARE.notify_all()                                            # un autre fil reprendra la main
+        raise
+    with _SHARE:
+        _SHARED.update(frame=frame, t=t0, busy=False)
+        CAPTURE_STATS["captures"] += 1
+        CAPTURE_STATS["ms"] += 1000.0 * (time.perf_counter() - t0)
+        _SHARE.notify_all()
+    return frame
+
+
+def capture_stats_text() -> str:
+    """« 1234 captures, 567 images partagées (31 % de captures évitées) » : à écrire dans le journal en fin de mode."""
+    c, sh = CAPTURE_STATS["captures"], CAPTURE_STATS["shared"]
+    tot = c + sh
+    if not tot:
+        return "aucune capture"
+    avg = f", {CAPTURE_STATS['ms'] / c:.0f} ms par capture" if c else ""
+    return f"{c} captures{avg}, {sh} images partagées ({100 * sh / tot:.0f} % de captures évitées)"
+
+
+def _grab_raw_direct():
+    """Une vraie capture Windows (verrou + nouvel essai en cas de refus passager de Windows)."""
     for attempt in range(1, _GRAB_TRIES + 1):
         try:
             with _GRAB_LOCK:
@@ -375,14 +427,44 @@ def grab_window(roi=None):
     réelle de la fenêtre ou de l'écran, l'image a toujours les proportions et la taille de la fenêtre pour laquelle le bot a été réglé.
     roi = (x, y, w, h) dans ce repère de référence."""
     img, rect, hwnd = _grab_raw()
+    cached = _norm_cached(img, ("win", tuple(roi) if roi else None))
+    if cached is not None:
+        return cached
     g = _geometry_for(img, rect, hwnd)
     if not FRAME_NORMALIZE:
-        return img.crop((roi[0], roi[1], roi[0] + roi[2], roi[1] + roi[3])) if roi else img
+        out = img.crop((roi[0], roi[1], roi[0] + roi[2], roi[1] + roi[3])) if roi else img
+        return _norm_store(img, ("win", tuple(roi) if roi else None), out)
     # mesure automatique de l'échelle, en arrière-plan (ne fait qu'un test d'horloge tant qu'elle n'est pas due)
-    autoscale.feed(lambda: np.asarray(framing.normalize(img, g).convert("L")), g.cw, g.ch)
+    autoscale.feed(lambda: np.asarray(_full_normalized(img, g).convert("L")), g.cw, g.ch)
     if roi:
-        return framing.normalize_roi(img, g, roi)
-    return framing.normalize(img, g)
+        return _norm_store(img, ("win", tuple(roi)), framing.normalize_roi(img, g, roi))
+    return _full_normalized(img, g)
+
+
+# Image partagée => mise au repère partagée aussi : chaque image brute n'est redimensionnée qu'UNE fois. On ne garde que la dernière image.
+_NORM = {"src": None, "out": {}}
+_NORM_LOCK = threading.Lock()
+
+
+def _norm_cached(img, key):
+    if not globals().get("SHARED_CAPTURE", True):
+        return None
+    with _NORM_LOCK:
+        return _NORM["out"].get(key) if _NORM["src"] is img else None
+
+
+def _norm_store(img, key, out):
+    if globals().get("SHARED_CAPTURE", True):
+        with _NORM_LOCK:
+            if _NORM["src"] is not img:
+                _NORM.update(src=img, out={})
+            out = _NORM["out"].setdefault(key, out)        # deux fils ont fait le même calcul en même temps : tous gardent le premier
+    return out
+
+
+def _full_normalized(img, g):
+    out = _norm_cached(img, ("win", None))
+    return out if out is not None else _norm_store(img, ("win", None), framing.normalize(img, g))
 
 
 def grab_native():
@@ -391,8 +473,11 @@ def grab_native():
     if not FRAME_NORMALIZE or not globals().get("NATIVE_READ", True):
         return grab_window()
     img, rect, hwnd = _grab_raw()
+    cached = _norm_cached(img, ("native",))
+    if cached is not None:
+        return cached
     g = _geometry_for(img, rect, hwnd)
-    return framing.normalize_native(img, g)
+    return _norm_store(img, ("native",), framing.normalize_native(img, g))
 
 
 def screenshot_game():

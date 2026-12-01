@@ -286,6 +286,11 @@ def main() -> None:
             release_all_keys()           # jamais de touche restée enfoncée après un arrêt ou une erreur
 
         print("Bilan : " + summary())
+        try:                                 # gain de la capture partagée (affiché dans le HUD et écrit dans logs\, pour tous les modes)
+            from eggbot.winio import capture_stats_text
+            print("Capture : " + capture_stats_text())
+        except Exception:
+            pass
         end_session(reason)
 
         if utility:

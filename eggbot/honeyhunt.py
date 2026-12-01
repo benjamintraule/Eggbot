@@ -18,12 +18,46 @@ Test sans fuir : python egg_bot.py --honey-test   -> joue I, E, E une fois et di
 """
 import time
 
+import numpy as np
+
 from .config import *      # noqa: F401,F403
 from .logger import log, notify
 from .ui import print, ui_set      # noqa: A004
 from .vision import save_debug
 from .winio import check_stop, key_press
-from . import grasshunt as gh, legend, legend_cfg as cfg
+from . import grasshunt as gh, legend, legend_cfg as cfg, screens
+
+
+# ---------------------------------------------------------------- chronomètre : où part le temps d'une rencontre ?
+_PHASES = (("seq", "touches I,E,E"), ("intro", "intro du combat"), ("star", "étoile"), ("flee", "clic FUITE"), ("back", "retour carte"))
+HONEY_TIMING_EVERY = globals().get("HONEY_TIMING_EVERY", 10)      # bilan des temps toutes les N rencontres (0 = seulement à la fin)
+
+
+class _Chrono:
+    def __init__(self):
+        self.sum = {k: 0.0 for k, _ in _PHASES}
+        self.n = 0
+        self.cur = {}
+
+    def add(self, key: str, dt: float) -> None:
+        self.cur[key] = self.cur.get(key, 0.0) + dt
+
+    def done(self) -> None:
+        """Une rencontre complète (fuie) : ses temps entrent dans la moyenne. Les rencontres ratées ou shiny n'y entrent pas."""
+        for k, v in self.cur.items():
+            self.sum[k] += v
+        self.n += 1
+        self.cur = {}
+
+    def text(self) -> str:
+        if not self.n:
+            return "pas encore de rencontre complète"
+        avg = {k: self.sum[k] / self.n for k, _ in _PHASES}
+        tot = sum(avg.values())
+        parts = " | ".join(f"{label} {avg[k]:.2f}s" for k, label in _PHASES)
+        f, full = STAR_STATS["fast"], STAR_STATS["full"]
+        fast_txt = f" (étoile : arrêt rapide {f}/{f + full})" if f + full else ""
+        return f"{tot:.2f} s par rencontre en moyenne ({self.n}) : {parts}{fast_txt}"
 
 
 def _cfg() -> dict:
@@ -58,33 +92,142 @@ def _wait_battle(c) -> bool:
     return False
 
 
+# Arrêt rapide de la recherche d'étoile : dès que la zone du nom et des barres de vie (en haut à gauche) ne BOUGE PLUS, tout ce qui devait s'y
+# afficher est affiché (nom, étoile, 2e Pokémon d'un double, étincelles finies) : inutile d'attendre la fenêtre complète. Tant que l'image change,
+# on continue ; si elle ne se stabilise jamais, on garde l'ancienne règle (HONEY_STAR_SAMPLES captures ET HONEY_STAR_WINDOW secondes).
+HONEY_STAR_STABLE = globals().get("HONEY_STAR_STABLE", True)       # False = ancienne règle seule (toujours ~0,6 s)
+HONEY_STAR_STABLE_S = globals().get("HONEY_STAR_STABLE_S", 0.15)   # (s) durée pendant laquelle la zone doit rester identique
+HONEY_STAR_MIN_S = globals().get("HONEY_STAR_MIN_S", 0.15)         # (s) recherche minimale après l'apparition du menu, même si tout est immobile
+HONEY_STAR_STABLE_DIFF = globals().get("HONEY_STAR_STABLE_DIFF", 2.0)   # écart moyen de couleur (0-255) en dessous duquel deux images sont « identiques »
+STAR_STATS = {"fast": 0, "full": 0}
+
+
+def _star_zone(rgb, c):
+    """Zone du nom / barres de vie adverses, réduite (1 pixel sur 4) : assez pour voir un changement, très rapide à comparer."""
+    crop, _x, _y = gh._crop(rgb, c["star_region"], "left")
+    return crop[::4, ::4].astype(np.int16)
+
+
 def _find_star(c) -> list:
-    """Cherche l'étoile : jamais moins de HONEY_STAR_SAMPLES captures ET jamais moins de HONEY_STAR_WINDOW secondes après l'apparition du menu
-    (le 2e Pokémon d'un double, ou l'étoile elle-même, peut apparaître un peu après). Un shiny raté est irrécupérable."""
+    """Cherche l'étoile après l'apparition du menu de combat. Un shiny raté est irrécupérable : on ne s'arrête que si
+    - la zone du nom est IMMOBILE depuis HONEY_STAR_STABLE_S (et au moins HONEY_STAR_MIN_S et 3 captures), ou
+    - l'ancienne règle est remplie : HONEY_STAR_SAMPLES captures ET HONEY_STAR_WINDOW secondes."""
     t0 = time.perf_counter()
     k = 0
+    prev, still_since = None, None
+    fast = HONEY_STAR_STABLE
     while True:
-        stars = gh.battle_stars(gh._grab(), c)
+        rgb = gh._grab()
+        stars = gh.battle_stars(rgb, c)
         k += 1
         if stars:
             return stars
-        if k >= max(1, c["star_samples"]) and time.perf_counter() - t0 >= c["star_window"]:
+        now = time.perf_counter()
+        if fast:
+            zone = _star_zone(rgb, c)
+            if prev is not None and prev.shape == zone.shape and float(np.abs(zone - prev).mean()) <= HONEY_STAR_STABLE_DIFF:
+                still_since = still_since or now
+            else:
+                still_since = None                            # ça bouge encore (étincelles, 2e Pokémon, texte...) : on attend
+            prev = zone
+            if (k >= 3 and now - t0 >= HONEY_STAR_MIN_S and still_since is not None
+                    and now - still_since >= HONEY_STAR_STABLE_S):
+                STAR_STATS["fast"] += 1
+                return []
+        if k >= max(1, c["star_samples"]) and now - t0 >= c["star_window"]:
+            STAR_STATS["full"] += 1
             return []
-        gh._wait(c["star_gap"])
+        gh._wait(min(c["star_gap"], 0.05) if fast else c["star_gap"])
 
 
-def _recover_to_map(c) -> bool:
-    """Après une séquence sans combat : un message ou l'inventaire est peut-être resté ouvert. On referme avec Retour (X), au plus 4 fois,
-    en regardant la carte entre chaque appui. True si la carte (équipe en haut à gauche) est de retour."""
-    for _i in range(5):
+# ---------------------------------------------------------------- déblocage automatique
+# Au lieu de s'arrêter dès que l'écran n'est pas celui attendu, le bot regarde OÙ il est (screens.what) et ramène le jeu sur la carte :
+#   dialogue -> E (passer le texte) | combat -> on cherche l'étoile, puis FUITE | écran noir -> on attend | autre (sac, menu...) -> Retour (X)
+# Il n'appuie JAMAIS sur E hors d'une boîte de dialogue (dans le menu Start, E pourrait choisir « Sauver » ou « Quitter »).
+# Une étoile shiny vue à n'importe quel moment = arrêt immédiat, rien d'autre n'est envoyé.
+HONEY_RECOVER_MAX_S = globals().get("HONEY_RECOVER_MAX_S", 25.0)   # (s) temps max d'un déblocage avant l'arrêt de sécurité
+HONEY_RECOVER_MAX_BACK = globals().get("HONEY_RECOVER_MAX_BACK", 6)  # appuis sur Retour (X) au plus sur un écran inconnu ; ensuite on attend seulement
+HONEY_RECOVER_IN_ROW = globals().get("HONEY_RECOVER_IN_ROW", 3)    # déblocages de suite sans rencontre normale entre deux : arrêt (quelque chose ne va pas)
+RECOVER_STATS = {}                                                  # raison -> nombre de déblocages réussis
+
+
+def _recover(c, why: str) -> str:
+    """Ramène le jeu sur la carte. Renvoie "map" (c'est bon), "shiny" (étoile vue : on s'arrête là) ou "lost" (pas réussi)."""
+    log(f"Chasse herbes miel : déblocage ({why})")
+    ui_set(action=f"Déblocage : {why}...")
+    end = time.perf_counter() + HONEY_RECOVER_MAX_S
+    map_hits, unknown_saved, steps, backs = 0, False, [], 0
+    while time.perf_counter() < end:
+        check_stop()
         rgb = gh._grab()
-        if gh.battle_menu(rgb, c):
-            return True                                           # le combat est finalement arrivé en retard : on le traitera
-        if gh.overworld(rgb):
-            return True
-        _tap(KEYS["b"], 0.5)
-    rgb = gh._grab()
-    return gh.battle_menu(rgb, c) or gh.overworld(rgb)
+        where = screens.what(rgb, c)
+        if not steps or steps[-1] != where:
+            steps.append(where)
+        if where != "map" and where != "black" and gh.battle_stars(rgb, c):
+            return "shiny"                                    # (jamais sur la carte : l'étoile d'un Pokémon de TON équipe serait prise pour un shiny sauvage)
+        if where == "map":
+            map_hits += 1
+            if map_hits >= 3:                                 # carte vue 3 fois de suite : elle est bien là (pas un passage furtif)
+                RECOVER_STATS[why] = RECOVER_STATS.get(why, 0) + 1
+                log(f"Chasse herbes miel : débloqué ({why}) : {' > '.join(steps)}")
+                return "map"
+            gh._wait(0.1)
+            continue
+        map_hits = 0
+        if where == "battle":
+            if _find_star(c):
+                return "shiny"
+            if gh.flee_to_map(c, lambda: _find_star(c), "miel", strict=False) == "shiny":
+                return "shiny"
+        elif where == "black":
+            gh._wait(0.2)
+        elif where == "dialog":
+            _tap(KEYS["a"], 0.5)
+        else:
+            if not unknown_saved:                             # une image de chaque écran inconnu : on saura lesquels ajouter
+                save_debug("miel_ecran_inconnu")
+                unknown_saved = True
+            if backs < HONEY_RECOVER_MAX_BACK:
+                _tap(KEYS["b"], 0.5)
+                backs += 1
+            else:
+                gh._wait(0.3)
+    log(f"Chasse herbes miel : déblocage raté ({why}) : {' > '.join(steps)}")
+    return "lost"
+
+
+def _announce_shiny(n: int) -> None:
+    try:
+        save_debug("shiny_miel")
+    except Exception:
+        pass
+    msg = f"SHINY TROUVÉ ! (rencontre {n + 1}). Je m'arrête : le combat reste ouvert."
+    print("\n=== " + msg + " ===")
+    log("Chasse herbes miel : " + msg)
+    ui_set(state="done", title="SHINY TROUVÉ !", action=msg)
+    notify("jackpot")
+
+
+def _recover_or_stop(c, why: str, n: int, stop_msg: str, tag: str) -> bool:
+    """Tente de se débloquer. True = shiny trouvé (le mode doit s'arrêter là, combat ouvert) ; False = de retour sur la carte, on continue.
+    Pas réussi : arrêt de sécurité avec l'ancien message (comme avant le déblocage automatique)."""
+    r = _recover(c, why)
+    if r == "shiny":
+        _announce_shiny(n)
+        return True
+    if r == "lost":
+        save_debug(tag)
+        notify("alert")
+        raise SystemExit(stop_msg)
+    print(f"Débloqué tout seul ({why}) : on continue.")
+    return False
+
+
+def _recover_text() -> str:
+    tot = sum(RECOVER_STATS.values())
+    if not tot:
+        return "aucun"
+    return f"{tot} fois (" + ", ".join(f"{n} {why}" for why, n in RECOVER_STATS.items()) + ")"
 
 
 def _reset_game() -> bool:
@@ -115,12 +258,34 @@ def run() -> None:
         save_debug("miel_depart")
         raise SystemExit("Je ne vois pas l'équipe en haut à gauche (carte non affichée ?) : je n'envoie rien. Voir ./debug/.")
     n, misses, since, resets = 0, 0, 0, 0                         # since = essais depuis le dernier reset
+    chrono = _Chrono()
+    STAR_STATS.update(fast=0, full=0)
+    RECOVER_STATS.clear()
+    try:
+        _loop(c, chrono, n, misses, since, resets)
+    finally:
+        if chrono.n:
+            print("Temps : " + chrono.text())
+            log("Chasse herbes miel, temps : " + chrono.text())
+        if RECOVER_STATS:
+            print("Débloqué tout seul : " + _recover_text())
+
+
+def _loop(c, chrono, n, misses, since, resets) -> None:
+    in_row = 0                                                    # déblocages de suite sans rencontre normale
     while n < HONEY_MAX_ENCOUNTERS:
         check_stop()
         c = _cfg()                                                # relu à chaque tour : les réglages du HUD s'appliquent tout de suite
         ui_set(action=f"Rencontre {n + 1} : {KEYS['inv'].upper()}, {KEYS['a'].upper()}, {KEYS['a'].upper()}...")
+        t0 = time.perf_counter()
         _honey_sequence()
-        if not _wait_battle(c):
+        t1 = time.perf_counter()
+        chrono.add("seq", t1 - t0)
+        battle = _wait_battle(c)
+        t2 = time.perf_counter()
+        chrono.add("intro", t2 - t1)
+        if not battle:
+            chrono.cur = {}
             misses += 1
             log(f"Chasse herbes miel : pas de combat après la séquence ({misses}/{HONEY_MAX_MISSES})")
             if misses >= HONEY_MAX_MISSES:
@@ -129,46 +294,54 @@ def run() -> None:
                 raise SystemExit(f"Aucun combat après {misses} séquences {KEYS['inv'].upper()}, {KEYS['a'].upper()}, {KEYS['a'].upper()} de suite (plus de miel ? mauvais objet sélectionné ? "
                                  "pauses trop courtes ?) : je m'arrête. Voir ./debug/ ; réglage : HONEY_PAUSE_I / _E1 / _E2.")
             ui_set(action=f"Pas de combat ({misses}/{HONEY_MAX_MISSES}) : je referme et je réessaie")
-            if not _recover_to_map(c):
-                save_debug("miel_ecran_inconnu")
+            in_row += 1
+            if in_row > HONEY_RECOVER_IN_ROW:
+                save_debug("miel_trop_de_deblocages")
                 notify("alert")
-                raise SystemExit("Écran ni carte ni combat reconnu après la séquence : je m'arrête sans rien faire d'autre (voir ./debug/).")
+                raise SystemExit(f"{in_row - 1} déblocages de suite sans rencontre normale : je m'arrête (voir ./debug/).")
+            if _recover_or_stop(c, "pas de combat", n, "Écran ni carte ni combat reconnu après la séquence, déblocage impossible : je m'arrête (voir ./debug/).",
+                                "miel_ecran_inconnu"):
+                return
             continue
         misses = 0
         ui_set(action=f"Rencontre {n + 1} : recherche de l'étoile...")
-        if _find_star(c):
-            try:
-                save_debug("shiny_miel")
-            except Exception:
-                pass
-            msg = f"SHINY TROUVÉ ! (rencontre {n + 1}). Je m'arrête : le combat reste ouvert."
-            print("\n=== " + msg + " ===")
-            log("Chasse herbes miel : " + msg)
-            ui_set(state="done", title="SHINY TROUVÉ !", action=msg)
-            notify("jackpot")
+        star = _find_star(c)
+        t3 = time.perf_counter()
+        chrono.add("star", t3 - t2)
+        if star:
+            _announce_shiny(n)
             return
         ui_set(action=f"Rencontre {n + 1} : pas de shiny, fuite...")
-        if gh.flee_to_map(c, lambda: _find_star(c), "miel") == "shiny":      # combat double : étoile vue entre deux essais de fuite
-            try:
-                save_debug("shiny_miel")
-            except Exception:
-                pass
-            msg = f"SHINY TROUVÉ ! (rencontre {n + 1}). Je m'arrête : le combat reste ouvert."
-            print("\n=== " + msg + " ===")
-            log("Chasse herbes miel : " + msg)
-            ui_set(state="done", title="SHINY TROUVÉ !", action=msg)
-            notify("jackpot")
+        fled = gh.flee_to_map(c, lambda: _find_star(c), "miel", strict=False)
+        if fled == "failed":                                              # fuite sans effet ou carte pas revue : on essaie de se débloquer
+            in_row += 1
+            if in_row > HONEY_RECOVER_IN_ROW:
+                save_debug("miel_trop_de_deblocages")
+                notify("alert")
+                raise SystemExit(f"{in_row - 1} déblocages de suite sans rencontre normale : je m'arrête (voir ./debug/).")
+            if _recover_or_stop(c, "fuite ratée", n, "Fuite ou retour sur la carte impossible, déblocage raté : je m'arrête (voir ./debug/).",
+                                "miel_retour_carte"):
+                return
+        else:
+            in_row = 0
+        if fled == "shiny":      # combat double : étoile vue entre deux essais de fuite
+            _announce_shiny(n)
             return
+        chrono.add("flee", gh.FLEE_TIMES["flee"])
+        chrono.add("back", gh.FLEE_TIMES["back"])
+        chrono.done()
         n += 1
         print(f"Rencontre {n} : pas de shiny, fuite.")
+        if HONEY_TIMING_EVERY and n % int(HONEY_TIMING_EVERY) == 0:
+            print("Temps : " + chrono.text())
         log(f"Chasse herbes miel : rencontre {n} fuie")
         ui_set(value=n, action=f"{n} rencontre(s) fuie(s)")
         since += 1
         if HONEY_RESET_EVERY > 0 and since >= HONEY_RESET_EVERY:       # relu à chaque tour : réglable en direct dans le HUD
             if not _reset_game():
-                save_debug("miel_reset_carte")
-                notify("alert")
-                raise SystemExit("Carte non revue après le reset (Ctrl+R, Y) : je m'arrête. Voir ./debug/ ; réglages : onglet Reset (attente, envoi de Ctrl+R) ou HONEY_AFTER_RESET_MAX.")
+                if _recover_or_stop(c, "après reset", n, "Carte non revue après le reset (Ctrl+R, Y), déblocage raté : je m'arrête. Voir ./debug/ ; "
+                                    "réglages : onglet Reset (attente, envoi de Ctrl+R) ou HONEY_AFTER_RESET_MAX.", "miel_reset_carte"):
+                    return
             since, resets = 0, resets + 1
             print(f"Reset n°{resets} fait après {n} rencontres : le miel est rendu.")
             log(f"Chasse herbes miel : reset n°{resets} après {n} rencontres")
