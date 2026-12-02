@@ -66,6 +66,11 @@ def get_rules() -> list:
         return copy.deepcopy(_state["rules"])
 
 
+def needs_gender() -> bool:
+    """True si au moins une règle demande un sexe précis (♂ ou ♀) : il faut alors lire le sexe de chaque Pokémon (1re page du résumé)."""
+    return any(r.get("sex", "*") != "*" for r in get_rules())
+
+
 def stop_on_shiny() -> bool:
     with _lock:
         return bool(_state["stop_shiny"])

@@ -32,6 +32,22 @@ END_FIND_MAN_WALL_FALLBACK = globals().get("END_FIND_MAN_WALL_FALLBACK", True)  
 
 _SPEED_MEMO = None
 
+# Retour au départ : le monsieur est vu depuis la place « devant lui » (calibration egg), à ~650 px de sa colonne habituelle. Ce n'est PAS une
+# fausse détection : on accepte donc, pour ce trajet seulement, une détection dans le couloir horizontal entre ses deux places à l'écran.
+RETURN_CORRIDOR_MARGIN_X = globals().get("RETURN_CORRIDOR_MARGIN_X", 150)   # (px) marge à gauche / à droite du couloir
+RETURN_CORRIDOR_MARGIN_Y = globals().get("RETURN_CORRIDOR_MARGIN_Y", 200)   # (px) écart vertical toléré par rapport aux deux places
+RETURN_CORRIDOR_CONF = globals().get("RETURN_CORRIDOR_CONF", 0.56)          # seuil de reconnaissance du monsieur DANS ce couloir (MAN_CONF = 0.62 ailleurs)
+# Monsieur repéré en roulant puis plus reconnu une fois arrêté : pas « aveugles » plus grands et pause plus courte (avant : 6 petits pas, ~4 s)
+# None = valeurs d'origine (BLIND_STEP_SECONDS, BLIND_SETTLE_SECONDS). Essais du 02/12 : des pas plus grands rendent la distance parcourue
+# irrégulière (vélo) -> une fois 614 px trop loin, une fois monsieur introuvable (12 s perdues). Les petits pas d'origine sont plus fiables.
+EGG_BLIND_FIRST_STEP = globals().get("EGG_BLIND_FIRST_STEP", None)        # (s) 1er pas aveugle (puis x BLIND_RAMP à chaque pas)
+EGG_BLIND_SETTLE = globals().get("EGG_BLIND_SETTLE", None)                # (s) pause après chaque pas aveugle dans ce cas
+
+
+class Lost(SystemExit):
+    """Le bot ne retrouve plus son chemin (monsieur introuvable, point de départ inatteignable, bloqué).
+    Sous-classe de SystemExit : hors Breed express, rien ne change (arrêt). Le Breed express l'attrape et fait un reset de secours."""
+
 
 def realign_to_start() -> None:
     """Se replace exactement au point de départ (calibration 'ride') AVANT de regarder le monsieur."""
@@ -254,7 +270,7 @@ def return_to_start_or_stop(fast: bool = False, hint: str = None, tol: int = Non
             return
         print(f"Échec pour revenir au point de départ (tentative {attempt}/3).")
     notify("alert")
-    raise SystemExit("Impossible de revenir au point de départ : je m'arrête plutôt que de rouler au mauvais endroit.")
+    raise Lost("Impossible de revenir au point de départ : je m'arrête plutôt que de rouler au mauvais endroit.")
 
 
 def _ride_columns() -> list:
@@ -365,7 +381,10 @@ def _aside_box(track, expect, expect_r):
 
 
 def goto(name: str, max_steps: int = 150, search: bool = True, blind_dir: str = None, lost_limit: int = 3,
-         locate=None, conf: float = None, tol_override: int = None, axis_first: str = None) -> bool:
+         locate=None, conf: float = None, tol_override: int = None, axis_first: str = None,
+         corridor=None, blind_first: float = None, blind_settle: float = None) -> bool:
+    """corridor : (x0, x1, y0, y1) zone où une détection loin de la colonne du monsieur est quand même acceptée (retour depuis sa place
+    « devant lui ») ; blind_first / blind_settle : 1er pas aveugle et pause après chaque pas (sinon BLIND_STEP_SECONDS / BLIND_SETTLE_SECONDS)."""
     locate = locate or locate_man
     conf = conf or MAN_CONF
     target = load_targets().get(name)
@@ -393,7 +412,12 @@ def goto(name: str, max_steps: int = 150, search: bool = True, blind_dir: str = 
         else:                                                   # monsieur perdu : on retombe sur la recherche sur tout l'écran (ancien comportement)
             pos, score = locate(with_score=True)
         if score < conf:
-            pos = None
+            # Retour depuis le monsieur : juste après la discussion il est reconnu à ~0.61 (seuil 0.62) -> un pas aveugle inutile. Dans le
+            # couloir du retour seulement, un seuil un peu plus souple suffit (le couloir écarte déjà les fausses détections).
+            near = (corridor is not None and pos is not None and score >= float(RETURN_CORRIDOR_CONF)
+                    and corridor[0] <= pos[0] <= corridor[1] and corridor[2] <= pos[1] <= corridor[3])
+            if not near:
+                pos = None
         # Éclosion : le texte « Oh ! » s'affiche PAR-DESSUS le décor, donc le monsieur est encore reconnu normalement (pos n'est pas None).
         # On doit donc tester l'éclosion à CHAQUE tour, pas seulement quand le monsieur est perdu (sinon le bot continue d'appuyer sur les
         # flèches pendant le dialogue, ne bouge plus, puis abandonne en « bloqué »).
@@ -402,7 +426,8 @@ def goto(name: str, max_steps: int = 150, search: bool = True, blind_dir: str = 
             continue
         if pos is not None and name == "ride":
             far = min(abs(pos[0] - t["x"]) for t in (target, aside) if t)
-            if far > MAN_MAX_DX_PX:
+            in_corr = corridor is not None and corridor[0] <= pos[0] <= corridor[1] and corridor[2] <= pos[1] <= corridor[3]
+            if far > MAN_MAX_DX_PX and not in_corr:
                 print(f"  (détection ignorée : à {far:.0f} px de la colonne du monsieur, c'est une fausse détection)")
                 pos = None
         if pos is None:
@@ -425,9 +450,9 @@ def goto(name: str, max_steps: int = 150, search: bool = True, blind_dir: str = 
                     return False
                 searched += 1
                 print(f"Monsieur non visible : j'avance vers {blind_dir} ({searched}/{SEARCH_MAX_STEPS})...")
-                blind_secs = min(BLIND_MAX_SECONDS, BLIND_STEP_SECONDS * (BLIND_RAMP ** (searched - 1)))
+                blind_secs = min(BLIND_MAX_SECONDS, (blind_first or BLIND_STEP_SECONDS) * (BLIND_RAMP ** (searched - 1)))
                 hold(KEYS[blind_dir], blind_secs)
-                time.sleep(BLIND_SETTLE_SECONDS)
+                time.sleep(BLIND_SETTLE_SECONDS if blind_settle is None else blind_settle)
                 lost = 2
                 continue
             if not search:
@@ -558,17 +583,111 @@ def _noarrow_pause(result: str) -> None:
             raise
         except Exception:
             received = False
-        if received:                                      # « ... received the Egg from the Day-Care Man. » : jingle en arrière-plan, pause plus longue
-            log("Message « oeuf reçu » : pause plus longue avant le prochain E")
-            time.sleep(float(globals().get("EGG_RECEIVED_EXTRA", 1.2)))
+        if received:                                      # « ... received the Egg from the Day-Care Man. » : jingle en arrière-plan
+            if EGG_RECEIVED_VERIFY:                       # plus de longue pause fixe : le prochain E sera vérifié (et refait s'il est mangé)
+                global _RECEIVED_PENDING
+                _RECEIVED_PENDING = True
+                log("Message « oeuf reçu » : prochain E vérifié")
+                time.sleep(float(EGG_RECEIVED_MIN))
+            else:
+                log("Message « oeuf reçu » : pause plus longue avant le prochain E")
+                time.sleep(float(globals().get("EGG_RECEIVED_EXTRA", 1.2)))
         else:                                             # les autres pages sans flèche : pause courte (dialogue plus rapide)
             time.sleep(float(globals().get("EGG_TALK_NOARROW_EXTRA", 0.25)))
 
 
+# Appui « vérifié » après « oeuf reçu » : DÉSACTIVÉ. Le jeu prend l'appui pendant le jingle mais ne change l'écran qu'après : le bot croyait l'appui
+# mangé, rappuyait, et relançait la discussion (essais du 02/12). On garde la pause fixe EGG_RECEIVED_EXTRA, qui est fiable.
+EGG_RECEIVED_VERIFY = globals().get("EGG_RECEIVED_VERIFY", False)
+EGG_RECEIVED_MIN = globals().get("EGG_RECEIVED_MIN", 0.35)        # (s) pause minimale après « oeuf reçu » avant d'essayer d'appuyer
+EGG_RECEIVED_CHECK = globals().get("EGG_RECEIVED_CHECK", 0.5)    # (s) temps laissé au message pour disparaître après l'appui ; sinon l'appui a été mangé
+EGG_RECEIVED_TRIES = globals().get("EGG_RECEIVED_TRIES", 3)       # appuis au maximum sur ce message (sécurité)
+EGG_RECEIVED_CHANGE_PX = globals().get("EGG_RECEIVED_CHANGE_PX", 12)   # pixels (zone réduite 4x) qui doivent changer pour dire « la page a changé »
+LEFTOVER_DIALOG_MAX_PRESSES = globals().get("LEFTOVER_DIALOG_MAX_PRESSES", 6)   # Retour au maximum pour fermer une boîte restée ouverte
+LEFTOVER_DIALOG_PAUSE = globals().get("LEFTOVER_DIALOG_PAUSE", 0.45)          # (s) pause après chaque Retour
+_RECEIVED_PENDING = False
+
+
+def _dlg_text_snap():
+    """Zone du texte de la boîte de dialogue, réduite (même zone que vision.wait_dialog_ready)."""
+    g = np.asarray(grab_window().convert("L"))
+    h, w = g.shape
+    x0 = int(0.04 * _layout.ref_width(h))
+    x1 = max(x0 + 8, min(w, int(0.80 * _layout.ref_width(h))))
+    return cv2.resize(g[int(h * 0.84):int(h * 0.94), x0:x1], None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
+
+
+def _dlg_changed(before, after) -> bool:
+    return before is None or after is None or before.shape != after.shape or \
+        int(np.count_nonzero(cv2.absdiff(before, after) > 25)) > int(EGG_RECEIVED_CHANGE_PX)
+
+
+def _press_past_received() -> None:
+    """Le message « oeuf reçu » est affiché (pas de flèche ▼, jingle derrière : un E trop tôt est ignoré par le jeu). On appuie, puis on vérifie
+    que la BOÎTE a changé (nouvelle page qui s'écrit, ou boîte fermée). Attention : avec 2 ou 3 oeufs, les pages « oeuf reçu » se suivent avec le
+    MÊME texte : on ne peut donc pas attendre que le message disparaisse (c'est ce qui relançait la discussion). Si rien n'a bougé, l'appui a été
+    mangé : on rappuie (au plus EGG_RECEIVED_TRIES fois)."""
+    for k in range(int(EGG_RECEIVED_TRIES)):
+        check_stop()
+        try:
+            before = _dlg_text_snap()
+        except SystemExit:
+            raise
+        except Exception:
+            before = None
+        tap(KEYS["a"], delay=0.05)
+        if before is None:
+            return
+        t_end = time.time() + float(EGG_RECEIVED_CHECK)
+        while time.time() < t_end:
+            check_stop()
+            try:
+                changed = _dlg_changed(before, _dlg_text_snap())
+            except SystemExit:
+                raise
+            except Exception:
+                changed = True
+            if changed:
+                if k:
+                    log(f"Message « oeuf reçu » : {k} appui(s) mangé(s) pendant le jingle, rattrapé(s)")
+                return
+            time.sleep(0.03)
+    log("Message « oeuf reçu » : la boîte ne change pas après plusieurs appuis, je continue")
+
+
+def close_leftover_dialog(reason: str = "") -> int:
+    """Une boîte de dialogue est restée ouverte (discussion relancée, page ratée...) : on la ferme avec Retour, qui fait défiler / ferme le
+    dialogue SANS jamais relancer une discussion (contrairement à E). On n'appuie QUE si la boîte est à l'écran (Retour sur la carte retirerait
+    le sprint). Retourne le nombre d'appuis faits."""
+    n = 0
+    for _ in range(int(LEFTOVER_DIALOG_MAX_PRESSES)):
+        check_stop()
+        try:
+            still_open = dialog_box_open()
+        except SystemExit:
+            raise
+        except Exception:
+            still_open = False
+        if not still_open:
+            break
+        tap(KEYS["b"], delay=0.05)
+        n += 1
+        time.sleep(float(LEFTOVER_DIALOG_PAUSE))
+    if n:
+        print(f"  Boîte de dialogue restée ouverte{(' (' + reason + ')') if reason else ''} : fermée avec Retour ({n} appui{'s' if n > 1 else ''}).")
+        log(f"Dialogue resté ouvert ({reason}) : {n} appui(s) sur Retour")
+    return n
+
+
 def _talk_press() -> None:
     """Un appui sur E pendant le dialogue du monsieur, puis attente que la page suivante ait fini de s'écrire (flèche ▼), sinon l'appui d'après est mangé."""
+    global _RECEIVED_PENDING
     min_d = float(globals().get("EGG_TALK_MIN_DELAY", 0.25))
-    tap(KEYS["a"], delay=0.05)
+    if _RECEIVED_PENDING:
+        _RECEIVED_PENDING = False
+        _press_past_received()
+    else:
+        tap(KEYS["a"], delay=0.05)
     if globals().get("EGG_TALK_WAIT_TEXT", True):
         r = wait_dialog_ready(float(globals().get("EGG_TALK_MAX_DELAY", 1.2)), min_s=min_d,
                               still_s=float(globals().get("EGG_TALK_NOARROW_PAUSE", 0.6)))
@@ -582,6 +701,8 @@ def _talk_to_man() -> int:
     Le 1er appui sur E ouvre le dialogue ; on le lit (1 oeuf = texte anglais, 2 / 3 = « J'ai 2 / 3 Oeufs pour toi »), puis on
     termine avec le bon nombre d'appuis (EGG_TALK_PRESSES_BY_COUNT : 1 -> 8, 2 -> 6, 3 -> 7 au total).
     Dialogue non reconnu (gabarits absents, texte illisible) : schéma classique (EGG_TALK_PRESSES), compté comme 1 oeuf."""
+    global _RECEIVED_PENDING
+    _RECEIVED_PENDING = False
     table = globals().get("EGG_TALK_PRESSES_BY_COUNT", {1: EGG_TALK_PRESSES})
     tap(KEYS["a"], delay=float(globals().get("EGG_DIALOG_FIRST_DELAY", 0.05)))     # 1er E : ouvre le dialogue ; on lit tout de suite
     n = egg_dialog_count()
@@ -598,6 +719,9 @@ def _talk_to_man() -> int:
         _noarrow_pause(wait_dialog_ready(float(globals().get("EGG_TALK_MAX_DELAY", 1.2)), new_page=False))        # 1re page finie ?
     for _ in range(max(0, total - 1)):
         _talk_press()
+    if _RECEIVED_PENDING:                  # le dernier appui a amené « oeuf reçu » : même pause qu'avant (jingle), puis on continue comme avant
+        _RECEIVED_PENDING = False
+        time.sleep(max(0.0, float(globals().get("EGG_RECEIVED_EXTRA", 1.2)) - float(EGG_RECEIVED_MIN)))
     # Équipe pleine : chaque oeuf en trop part au PC et ajoute un message (« L'Oeuf a été envoyé au PC. ») à valider avec E.
     # On n'appuie QUE si ce message est bien à l'écran, et au plus une fois par oeuf en trop : un E de trop relancerait la discussion.
     room = EGG_ROOM_FN() if EGG_ROOM_FN else None
@@ -636,7 +760,18 @@ def _talk_to_man() -> int:
     return got
 
 
-def fetch_egg(axis_first: str = None, blind_dir: str = None, conf: float = None, lost_limit: int = 3, locate=None) -> bool:
+def _return_corridor():
+    """Couloir horizontal entre la place du monsieur vue du point de départ (ride / ride_aside) et sa place vue « devant lui » (egg)."""
+    t = load_targets()
+    pts = [t[n] for n in ("ride", "ride_aside", "egg") if n in t]
+    if "egg" not in t or len(pts) < 2:
+        return None
+    mx, my = float(RETURN_CORRIDOR_MARGIN_X), float(RETURN_CORRIDOR_MARGIN_Y)
+    return (min(p["x"] for p in pts) - mx, max(p["x"] for p in pts) + mx, min(p["y"] for p in pts) - my, max(p["y"] for p in pts) + my)
+
+
+def fetch_egg(axis_first: str = None, blind_dir: str = None, conf: float = None, lost_limit: int = 3, locate=None,
+              blind_first: float = None, blind_settle: float = None) -> bool:
     """Va devant le monsieur, prend l'oeuf, puis revient au point de départ du vélo."""
     global LAST_EGGS_TAKEN
     LAST_EGGS_TAKEN = 1
@@ -647,7 +782,8 @@ def fetch_egg(axis_first: str = None, blind_dir: str = None, conf: float = None,
         return True
 
     print("Je rejoins le monsieur...")
-    if not goto("egg", axis_first=axis_first, blind_dir=blind_dir, conf=conf, lost_limit=lost_limit, locate=locate):
+    if not goto("egg", axis_first=axis_first, blind_dir=blind_dir, conf=conf, lost_limit=lost_limit, locate=locate,
+                blind_first=blind_first, blind_settle=blind_settle):
         return False
     if _hatch_on_the_way():            # un oeuf a éclos pile au dernier pas : dialogue validé, on revérifie la position avant de parler
         if not goto("egg", axis_first=axis_first, blind_dir=blind_dir, conf=conf, lost_limit=lost_limit, locate=locate):
@@ -659,6 +795,7 @@ def fetch_egg(axis_first: str = None, blind_dir: str = None, conf: float = None,
     print("Discussion avec le monsieur...")
     LAST_EGGS_TAKEN = _talk_to_man()
     time.sleep(EGG_AFTER_TALK_SECONDS)
+    close_leftover_dialog("après la discussion avec le monsieur")
     print("Retour au départ du vélo...")
     if RETURN_MODE == "route":
         if not os.path.exists(RETURN_ROUTE_FILE):
@@ -668,7 +805,7 @@ def fetch_egg(axis_first: str = None, blind_dir: str = None, conf: float = None,
             time.sleep(0.5)
             goto("ride", max_steps=40, search=False)
     elif RETURN_MODE == "vision":
-        goto("ride", blind_dir=RETURN_BLIND_DIRECTION, axis_first=RETURN_AXIS_FIRST)
+        goto("ride", blind_dir=RETURN_BLIND_DIRECTION, axis_first=RETURN_AXIS_FIRST, corridor=_return_corridor())
     else:
         go_home()
         if RIDE_START_OFFSET_SECONDS > 0:
@@ -683,5 +820,5 @@ def fetch_egg_or_stop() -> int:
             return LAST_EGGS_TAKEN
         print(f"Échec pour rejoindre le monsieur (tentative {attempt}/3).")
     notify("alert")
-    raise SystemExit("Impossible d'aller chercher un oeuf : je m'arrête plutôt que de rouler pour rien.")
+    raise Lost("Impossible d'aller chercher un oeuf : je m'arrête plutôt que de rouler pour rien.")
 

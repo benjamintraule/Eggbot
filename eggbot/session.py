@@ -9,7 +9,7 @@ import numpy as np
 from . import layout
 from .config import *      # noqa: F401,F403
 from .logger import bump, log, notify
-from .movement import (fetch_egg, fetch_egg_or_stop, finish_hatch, realign_to_start,
+from .movement import (Lost, close_leftover_dialog, fetch_egg, fetch_egg_or_stop, finish_hatch, realign_to_start,
                        return_to_start_or_stop)
 from .ui import print, ui_eggs, ui_party, ui_set      # noqa: A004
 from .vision import (_man_roi, aside_enabled, egg_waiting, load_targets, man_scores_gray, man_state_scores, see,
@@ -485,6 +485,9 @@ def ride_round_trip(watch_egg: bool = False):
         hold(KEYS["up"], RIDE_SECONDS, abort=_ride_abort)
         down_seconds = RIDE_SECONDS
         t_move = _resolve_stuck()
+        if t_move is not None and t_move < float(globals().get("STUCK_DIALOG_CHECK", 0.25)):
+            # Bloqué dès le départ : souvent une boîte de dialogue ouverte (discussion relancée...) qui empêche de bouger -> on la ferme.
+            close_leftover_dialog("le vélo ne bougeait pas")
         if t_move is not None:                  # bloqué par un arbre / un mur : on redescend tout de suite, du temps réellement monté
             if not STUCK_DOWN_FULL:
                 down_seconds = max(STUCK_DOWN_MIN, min(RIDE_SECONDS, t_move - STUCK_DOWN_TRIM))
@@ -559,7 +562,8 @@ def _take_egg_now() -> str:
     print(f"Arrêt en jambe '{_egg_leg or '?'}'{' (retour fini au départ)' if _egg_finish else ''} : "
           f"si je ne vois plus le monsieur, je vais vers le {'haut' if hint == 'up' else 'bas'}.")
     if fetch_egg(axis_first=EGG_RIDE_AXIS_FIRST, blind_dir=hint, conf=EGG_RIDE_FIND_CONF, lost_limit=2,
-                 locate=locate_man_aside if EGG_RIDE_LOCATE_ASIDE else None):
+                 locate=locate_man_aside if EGG_RIDE_LOCATE_ASIDE else None,
+                 blind_first=_movement.EGG_BLIND_FIRST_STEP, blind_settle=_movement.EGG_BLIND_SETTLE):
         return "taken"
     print("Je n'arrive pas à rejoindre le monsieur d'ici : je repasse par le point de départ...")
     realign_to_start()
@@ -977,9 +981,51 @@ def _express_limit():
     return int(EXPRESS_MAX_LOTS) if EXPRESS_LIMIT_LOTS else None
 
 
+EXPRESS_FAST_IV = globals().get("EXPRESS_FAST_IV", True)          # Breed express sans règle de sexe : étoile lue sur la carte + pages Stats seulement (plus rapide)
+EXPRESS_LOST_RESET = globals().get("EXPRESS_LOST_RESET", True)   # Breed express : bot perdu -> reset (Ctrl+R) et nouveau lot, au lieu de s'arrêter
+EXPRESS_LOST_MAX = globals().get("EXPRESS_LOST_MAX", 3)          # pertes d'affilée (sans lot terminé entre deux) avant d'abandonner pour de bon
+
+
+def _lost_recover(shiny_only: bool, lot: int, err: BaseException, streak: int) -> None:
+    """Le bot est perdu pendant un lot (Lost). La sauvegarde est au point de départ : un reset l'y ramène, on ne perd que le lot en cours.
+    Jamais de reset si un Pokémon éclos de ce lot pourrait être une trouvaille qu'on ne peut pas vérifier. Sinon SystemExit (arrêt, comme avant)."""
+    hatched_now = _lot_hatched + _movement.pop_hatch_on_way()    # + éclosions validées en chemin pas encore comptées (elles sont dans l'équipe)
+    log(f"Breed express : perdu au lot {lot} ({err}) ; {hatched_now} éclosion(s) dans ce lot ; perte n°{streak} d'affilée")
+    if not EXPRESS_LOST_RESET:
+        raise err
+    if streak > int(EXPRESS_LOST_MAX):
+        notify("alert")
+        raise SystemExit(f"Perdu {streak} fois de suite malgré les resets : je m'arrête (vérifie la sauvegarde au point de départ et la fenêtre du jeu).")
+    if hatched_now > 0:
+        # Des Pokémon de ce lot ont déjà éclos : on regarde les étoiles de l'équipe (HUD, sans menu) avant d'effacer quoi que ce soit.
+        try:
+            res = hudshiny.check()
+        except SystemExit:
+            raise
+        except Exception as e:
+            res = {"error": repr(e), "shinies": []}
+        if res.get("error"):
+            notify("alert")
+            raise SystemExit(f"Perdu, et équipe illisible ({res['error']}) : je m'arrête SANS reset pour ne rien perdre.")
+        if res.get("shinies"):
+            ui_set(state="done", title="SHINY trouvé !")
+            notify("done")
+            raise SystemExit("Perdu, mais un SHINY est dans l'équipe : je m'arrête SANS reset, sauvegarde si tu veux le garder.")
+        if not shiny_only:
+            # Breed express (IV) : les IV des Pokémon déjà éclos ne peuvent pas être lus proprement au milieu d'un lot (oeufs mélangés).
+            notify("alert")
+            raise SystemExit(f"Perdu après {hatched_now} éclosion(s) : je m'arrête SANS reset (IV non vérifiés, une cible pourrait être là).")
+    print(f"\nJe suis perdu ({err}). Lot {lot} abandonné : Ctrl+R pour revenir à la sauvegarde (point de départ), puis nouveau lot.")
+    ui_set(state="run", title="Perdu : reset de secours...", ivs=None, iv_head=None)
+    bump("errors")
+    _reset_game()
+    ui_set(state="run", title="Nouveau lot...", value=0)
+
+
 def _express_loop(shiny_only: bool, count: int, start_eggs: int, start_hatched: int) -> None:
-    global eggs_in_party, _trips_before_check, _need_normal, hatched_in_party
+    global eggs_in_party, _trips_before_check, _need_normal, hatched_in_party, _lot_hatched
     lot = 0
+    lost_streak = 0
     while True:
         lot += 1
         limit = _express_limit()
@@ -988,12 +1034,19 @@ def _express_loop(shiny_only: bool, count: int, start_eggs: int, start_hatched: 
         _trips_before_check = 0
         _need_normal = False
         eggs_in_party, hatched_in_party = start_eggs, start_hatched
-        if FETCH_EGG_AT_START and _can_take_more():
-            print("Je commence par aller chercher un oeuf...")
-            fetch_egg_or_stop()
-            eggs_in_party += _got()
-        _check_egg_at_start()
-        _run_batch(lot)
+        _lot_hatched = 0
+        try:
+            if FETCH_EGG_AT_START and _can_take_more():
+                print("Je commence par aller chercher un oeuf...")
+                fetch_egg_or_stop()
+                eggs_in_party += _got()
+            _check_egg_at_start()
+            _run_batch(lot)
+        except Lost as e:
+            lost_streak += 1
+            _lost_recover(shiny_only, lot, e, lost_streak)
+            continue                                 # reset fait : nouveau lot depuis la sauvegarde
+        lost_streak = 0
         # volontairement PAS de retour au point de départ : on contrôle les Pokémon sur place, puis le reset nous ramène à la sauvegarde
         log(f"Breed express : lot {lot} terminé ({_lot_hatched} éclosions, {eggs_in_party} oeuf(s) restant, {hatched_in_party} éclos en équipe) -> contrôle sur place, PAS de retour au départ")
         time.sleep(float(globals().get("EXPRESS_SETTLE", 0.5)))
@@ -1010,8 +1063,26 @@ def _express_loop(shiny_only: bool, count: int, start_eggs: int, start_hatched: 
                 notify("alert")
                 raise SystemExit(res["error"] + " : je m'arrête sans reset.")
         else:
+            fast = EXPRESS_FAST_IV and not targets.needs_gender()
+            hud = None
+            if fast and IV_CHECK_SHINY:
+                # Aucune règle de sexe : l'étoile shiny se lit sur la carte (HUD de l'équipe, comme le Breed shiny), puis on ne lit QUE les
+                # pages Stats. Équipe illisible -> contrôle complet comme avant (étoile lue page par page).
+                try:
+                    hud = hudshiny.check(count)
+                except SystemExit:
+                    raise
+                except Exception as e:
+                    hud = {"error": repr(e)}
+                if hud.get("error"):
+                    log(f"Breed express : étoiles de l'équipe illisibles ({hud['error']}) -> contrôle complet (1re page du résumé)")
+                    fast, hud = False, None
             try:
-                res = ivcheck.run_after_batch(count, force=True, close=False, shiny_only=shiny_only)   # on referme nous-mêmes juste après (_express_close_menus)
+                res = ivcheck.run_after_batch(count, force=True, close=False, shiny_only=shiny_only, stats_only=fast)   # on referme nous-mêmes juste après (_express_close_menus)
+                if res is not None and hud is not None:
+                    res["shinies"] = [s + 1 for s in hud.get("shinies", [])]     # emplacements de l'équipe (HUD) avec une étoile
+                    if res["shinies"]:
+                        print("SHINY dans l'équipe (étoile sur la carte) : emplacement " + ", ".join(str(s) for s in res["shinies"]))
             except SystemExit:
                 raise
             except Exception as e:

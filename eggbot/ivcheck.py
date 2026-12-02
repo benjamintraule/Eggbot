@@ -542,13 +542,16 @@ def _push(rows: list, **kw) -> None:
 NAMES = ("PV", "Atq", "Déf", "A.Sp", "D.Sp", "Vit")
 
 
-def run_after_batch(count: int = None, force: bool = False, close: bool = True, shiny_only: bool = False, strict_shiny: bool = True) -> dict:
+def run_after_batch(count: int = None, force: bool = False, close: bool = True, shiny_only: bool = False, strict_shiny: bool = True,
+                    stats_only: bool = False) -> dict:
     """Lit sexe + IV de `count` Pokémon, referme les menus. Retourne {"results", "genders", "jackpots", "message", "error"}
     ou None si le contrôle est désactivé (IV_CHECK_ENABLED) et qu'on ne force pas (bouton Check IV)."""
     count = count or IV_CHECK_COUNT or EGGS_PER_BATCH
     if not (IV_CHECK_ENABLED or force):
         return None
-    check_shiny = IV_CHECK_SHINY or shiny_only      # shiny_only (Breed shiny express) : on lit UNIQUEMENT l'étoile, jamais la page Stats
+    check_shiny = (IV_CHECK_SHINY or shiny_only) and not stats_only     # shiny_only (Breed shiny express) : on lit UNIQUEMENT l'étoile, jamais la page Stats
+    # stats_only (Breed express rapide) : ni sexe ni étoile (l'étoile a déjà été lue sur la carte) -> on reste sur la page Stats et on fait
+    # seulement Bas d'un Pokémon à l'autre, sans aller-retour Gauche / Droite par la 1re page du résumé.
     rows = [{"g": None, "s": [None] * 6, "n": None, "sh": None} for _ in range(count)]
     ui_set(state="run", title="Contrôle des IV", label="Pokémon vérifiés", value=0, total=count,
            phase=None, p_total=None, mirror=True, show_count=True, steps_per_egg=1,
@@ -564,7 +567,7 @@ def run_after_batch(count: int = None, force: bool = False, close: bool = True, 
         check_stop()
         # --- 1re page du résumé : sexe + shiny, lus sur la MÊME capture (pour le 1er Pokémon on y est déjà ; pour les suivants
         #     on revient d'une page). Le shiny ne coûte donc aucune touche de plus que le sexe.
-        visit = check_shiny or (IV_READ_GENDER and (i == 0 or IV_GENDER_ALL))
+        visit = (not stats_only) and (check_shiny or (IV_READ_GENDER and (i == 0 or IV_GENDER_ALL)))
         g, sh = None, None
         if visit:
             if i > 0 and not shiny_only:             # shiny_only : on ne quitte jamais la 1re page, rien à « revenir »
