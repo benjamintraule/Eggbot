@@ -219,6 +219,19 @@ check(s8.import_save([(shiny_pid, "PUPITAR")]) == ["PUPITAR"] and s8.import_save
       "sauvegarde relue : un shiny qui a évolué ajoute sa nouvelle espèce au shiny dex (Gobou -> Flobio)")
 from eggbot.tracker import profile as _PRT
 s8.s["history"] = [{"target": "LARVITAR", "when": 1}, {"target": "ABSOL", "when": 2}]
+s8.s["history"] = []
+_PRT.stats(s8)                                           # début de saison
+s8.s["history"] = [{"target": "LARVITAR", "when": 1}, {"target": "ABSOL", "when": 2}]
+_x1 = _PRT.stats(s8)["xp"]
+s8.s["history"] = []                                     # des données disparaissent (chasse supprimée, synchro...)
+_x2 = _PRT.stats(s8)["xp"]
+check(_x1 > 0 and _x2 == _x1, f"profil : l'XP ne redescend jamais ({_x1} -> {_x2})")
+import json as _json
+_bk = _json.load(open(os.path.join(tmp, "profil_chasseur_t8.json"), encoding="utf-8"))
+s8b = Store(os.path.join(tmp, "t8.json"), st_dir=os.path.join(tmp, "nost8"))
+s8b.s["profile"] = {}                                    # tracker.json perdu / remis à zéro
+check(_bk["xp"] == _x1 and _PRT.stats(s8b)["xp"] >= _x1, f"profil : niveau retrouvé grâce à profil_chasseur.json ({_bk})")
+s8.s["history"] = [{"target": "LARVITAR", "when": 1}, {"target": "ABSOL", "when": 2}]
 check(_PRT.total_shinies(s8) == 2, f"total shinies : le Embrylex (évolué en Ymphect) compte une fois, l'Absol échangé est compté ({_PRT.total_shinies(s8)})")
 from eggbot.tracker import boxes as BX
 bp = BX.decode(_pk4(shiny_pid, 246, tid, sid_))

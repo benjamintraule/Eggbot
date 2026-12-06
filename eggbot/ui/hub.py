@@ -436,7 +436,10 @@ class Hub:
                         from ..tracker import window as _tw
                         _req = tracker.take_open_request()
                         if _req:
-                            _tw.open_or_focus(root, toggle=(_req == "toggle"))
+                            if str(_req).startswith("tab:"):      # clic sur la barre d'XP : onglet Profil
+                                _tw.open_or_focus(root, tab=_req[4:])
+                            else:
+                                _tw.open_or_focus(root, toggle=(_req == "toggle"))
                         _tw.follow(root, v.get("anchor"), v.get("shown", True), int(v.get("h", 0) * v.get("k", 1.0)))
                     except Exception as _e:
                         if not v.get("trk_err"):

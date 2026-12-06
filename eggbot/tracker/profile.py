@@ -211,14 +211,23 @@ def _families(species: set) -> int:
 
 
 def _dedupe(rows):
-    """Un même shiny noté par le bot ET par Shiny Tracker ne compte qu'une fois (même espèce à moins de 30 min)."""
+    """Un même shiny noté par le bot ET par Shiny Tracker ne compte qu'une fois (même espèce à moins de 30 min). Les deux fiches sont
+    FUSIONNÉES (on garde le plus grand nombre de rencontres et le temps de chasse de celle qui l'a) : sinon, si la fiche gardée était
+    celle sans durée, les heures de chasse disparaissaient de l'XP."""
     out = []
     for r in sorted(rows, key=lambda r: r.get("when") or 0):
         if r.get("lost"):
             continue
         dup = next((o for o in out if o.get("target") == r.get("target") and abs((o.get("when") or 0) - (r.get("when") or 0)) < 1800), None)
         if dup is None:
-            out.append(r)
+            out.append(dict(r))
+            continue
+        for k in ("secs", "count", "odds"):
+            if (r.get(k) or 0) > (dup.get(k) or 0):
+                dup[k] = r[k]
+        for k, v in r.items():
+            if dup.get(k) in (None, "", 0) and v not in (None, "", 0):
+                dup[k] = v
     return out
 
 
@@ -266,6 +275,51 @@ def total_shinies(st, hist=None) -> int:
     return len(pids) + len(legacy) + max(0, extra - len(legacy))
 
 
+_BK = {"read": None, "path": None, "xp": None, "t": 0.0}
+
+
+def _backup_path(st):
+    import os
+    tp = os.path.abspath(getattr(st, "path", "") or "tracker.json")
+    stem = os.path.splitext(os.path.basename(tp))[0]
+    return os.path.join(os.path.dirname(tp), "profil_chasseur.json" if stem == "tracker" else f"profil_chasseur_{stem}.json")
+
+
+def _backup_read(st):
+    """Copie de sécurité du niveau, dans le dossier du bot (jamais écrasée par une mise à jour, jamais envoyée sur GitHub)."""
+    import json
+    path = _backup_path(st)
+    if _BK["path"] != path:
+        _BK.update(path=path, read=None, xp=None)
+        try:
+            with open(path, encoding="utf-8") as f:
+                _BK["read"] = json.load(f)
+        except (OSError, ValueError):
+            _BK["read"] = {}
+    return _BK["read"]
+
+
+def _backup_write(st, xp, p):
+    import json
+    import os
+    import time as _t
+    now = _t.time()
+    if xp == _BK.get("xp") or (now - _BK["t"] < 10 and _BK.get("xp") is not None and xp - _BK["xp"] < 50):
+        return
+    path = _backup_path(st)
+    lv = level_of(xp)[0]
+    data_ = {"saison": SEASON, "season_id": SEASON_ID, "niveau": lv, "xp": int(xp), "pseudo": p.get("pseudo") or "",
+             "titre": p.get("title") or title_for(lv), "mis_a_jour": _t.strftime("%Y-%m-%d %H:%M:%S")}
+    try:
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data_, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, path)
+        _BK.update(xp=xp, t=now, read=data_)
+    except OSError:
+        pass
+
+
 def stats(st) -> dict:
     _fill_gaps()
     """Tout ce qui compte pour le profil, calculé depuis le tracker."""
@@ -309,13 +363,30 @@ def stats(st) -> dict:
     raw = sum(v for _k, v in xp_parts)
     p = settings(st)
     if p.get("season_id") != SEASON_ID:             # nouvelle saison : on repart du niveau 1 (l'XP déjà gagnée ne compte plus)
-        p.update(season_id=SEASON_ID, xp_base=raw, seen_level=1, equip={}, style="nuit", title=None, showcase=[])
+        p.update(season_id=SEASON_ID, xp_base=raw, seen_level=1, equip={}, style="nuit", title=None, showcase=[], xp_floor=0)
         try:
             st.touch(True)
         except Exception:
             pass
     out["xp_raw"] = raw
-    out["xp"] = max(0, raw - int(p.get("xp_base") or 0))
+    # L'XP ne redescend JAMAIS : si des données disparaissent (chasse en pause supprimée, synchro Shiny Tracker qui change, doublon
+    # fusionné...), on garde le niveau atteint et seuls les gains suivants comptent. Une fois : on rend le niveau déjà vu (seen_level).
+    bk = _backup_read(st)                                   # profil_chasseur.json : ton niveau gardé à part (comme hub_pos.json)
+    if bk and bk.get("season_id") == SEASON_ID and int(bk.get("xp") or 0) > int(p.get("xp_floor") or 0):
+        p["xp_floor"] = int(bk["xp"])
+        p["seen_level"] = max(int(p.get("seen_level") or 1), int(bk.get("niveau") or 1))
+    if p.get("xp_floor") is None:
+        pend = sum(hunt_xp(r) for r in st.paused() + [st.hunt])   # + les chasses en cours / en pause pas encore comptées
+        p["xp_floor"] = max(int(p.get("seen_xp") or 0), xp_for(int(p.get("seen_level") or 1))) + int(pend)
+    floor = int(p.get("xp_floor") or 0)
+    xp = raw - int(p.get("xp_base") or 0)
+    if xp < floor:
+        p["xp_base"] = raw - floor                         # (pas de touch : sauvegardé avec le reste, sans redessiner en boucle)
+        xp = floor
+    elif xp > floor:
+        p["xp_floor"] = xp
+    out["xp"] = max(0, xp)
+    _backup_write(st, out["xp"], p)
     out["xp_parts"] = [(k, v) for k, v in xp_parts] + [("Avant la saison (non compté)", -int(p.get("xp_base") or 0))]
     out["level"], out["xp_in"], out["xp_need"] = level_of(out["xp"])
     out["real_level"] = out["level"]

@@ -80,7 +80,8 @@ class BarView:
     WIDTH = 800           # largeur de la fenêtre (conception)
     WIN_H = 1250          # hauteur FIXE de la fenêtre (conception) : plus que le plus grand menu ; le bas est transparent et laisse passer les clics
     PANEL_W = 490         # largeur du menu déroulant
-    H1, H2 = 46, 42       # hauteur des deux lignes de la barre
+    H1, H2 = 46, 58       # hauteur des deux lignes de la barre (la 2e : onglets des modes + barre d'XP du profil de chasseur)
+    XPH = 16              # bas de la 2e ligne : barre d'XP
     ROW = 32              # hauteur d'une ligne de réglage
 
     unit_of = staticmethod(unit_of)
@@ -377,6 +378,9 @@ class BarView:
         elif k == "tracker":
             from .. import tracker
             tracker.toggle_window()
+        elif k == "xpbar":
+            from .. import tracker
+            tracker.open_tab("profile")
         elif k == "outils":
             hub._panel = None if hub._panel == "tools" else "tools"
         elif k == "ptab":
@@ -565,7 +569,7 @@ class BarView:
         shine = bool(shown) and ph < 0.55 and self.ANIM
         b2 = t30 if (self._moving("row2", now) or coll_anim) else (t15 if shine else (int(now * 6) if hub._busy and self.ANIM else 0))
         r2 = (hub._ver, theme, hv if hv in self._lz.get("row2", ()) else None, b2, getattr(hub, "_sel", None), hub._panel, hub._busy,
-              hub._mode, hub._collapsed, open2 > 0.99, settings.version())      # b2 doit rester en 4e position (fast / wants_fast)
+              hub._mode, hub._collapsed, open2 > 0.99, settings.version(), self._xp_sig())   # b2 doit rester en 4e position (fast / wants_fast)
         bp = t30 if self._moving("panel", now) else (int(now * 6) if gold and getattr(hub, "_ptab", None) == "res" else 0)
         pn = (hub._ver, settings.version(), theme, hv if hv in self._lz.get("panel", ()) else None, bp, shown, closing,
               getattr(hub, "_ptab", None), getattr(hub, "_tsec", None), getattr(hub, "_sel", None), tuple(sorted(hub._sub.items())),
@@ -812,7 +816,8 @@ class BarView:
     # ------------------------------------------------------------ ligne 2 : modes + outils
     def row2(self, W):
         hub, cv, f = self.hub, self.cv, self.f
-        y1, y2 = self.H1 + 8, self.H1 + self.H2 - 8
+        y1, y2 = self.H1 + 8, self.H1 + self.H2 - 8 - self.XPH
+        self.xp_bar(14, y2 + 5, W - 14, self.H1 + self.H2 - 6)
         sel = self.selected()
         x = 14
         running = hub._mode if hub._busy else None
@@ -838,6 +843,48 @@ class BarView:
         tx1 = ox1 - 5 - max(y2 - y1 + 6, f["text"].measure(tlab) + 20)   # ★ = fenêtre Tracker : chasse, carte, shiny dex (F6)
         self.chip_btn("tracker", tx1, y1, ox1 - 5, y2, tlab, on=_trk.panel_shown())
         self.speed_chips(x + 4, y1, y2, tx1 - 8)
+
+    def _xp_sig(self):
+        try:
+            from .. import tracker as _trk
+            v = _trk.xp_progress()
+        except Exception:
+            return None
+        if not v:
+            return None
+        lv, xin, need, gain, age = v
+        return (lv, xin, need, gain, int(age * 4) if age < 4.5 else -1)
+
+    def xp_bar(self, x1, y1, x2, y2):
+        """Barre d'XP du profil de chasseur, sous les onglets : niveau actuel à gauche, niveau suivant à droite. Elle avance EN DIRECT
+        à chaque rencontre ou œuf ; « +N XP » s'affiche quelques secondes quand ça monte. Clic = onglet Profil du tracker."""
+        from .. import tracker as _trk
+        v = _trk.xp_progress()
+        if not v:
+            return
+        cv, f = self.cv, self.f
+        lv, xin, need, gain, age = v
+        a1, a2 = acc()
+        cy = (y1 + y2) / 2
+        font = f["small"]
+        left = f"Nv {lv}"
+        prog = (f"{xin:,} / {need:,} XP".replace(",", " ") + f"   Nv {lv + 1}") if need else "Niveau maximum"
+        fresh = bool(gain) and age < 4
+        cv.create_text(x1, cy, text=left, anchor="w", fill=a1, font=font)
+        cv.create_text(x2, cy, text=prog, anchor="e", fill=T["dim"], font=font)
+        rx = x2 - font.measure(prog) - 10
+        if fresh:                                                # « +N XP » qui apparaît quand l'XP monte
+            g = f"+{gain:,} XP".replace(",", " ")
+            cv.create_text(rx, cy, text=g, anchor="e", fill=lerp(a1, T["text"], min(1.0, age / 4)), font=font)
+            rx -= font.measure(g) + 10
+        bx1, bx2 = x1 + font.measure(left) + 10, rx
+        frac = 1.0 if not need else max(0.0, min(1.0, xin / need))
+        h = 3
+        if bx2 - bx1 > 20:
+            self.d.rrect(bx1, cy - h, bx2, cy + h, h, fill=T["track"], outline="")
+            if frac > 0.004:
+                self.gpill(bx1, cy - h, bx1 + max(2 * h, (bx2 - bx1) * frac), cy + h, a1, a2)
+        self.zone("xpbar", x1, y1 - 2, x2, y2 + 2)
 
     def speed_chips(self, x, y1, y2, xmax):
         """Vitesse du jeu ×1..×4 (à côté de Bonheur) : clic = change tout de suite les trajets et pauses du bot ; molette = ± 1."""

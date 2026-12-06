@@ -20,3 +20,6 @@ update.log
 _sauvegarde_avant_barre/
 tests/render/
 _sauvegarde_avant_nettoyage/
+
+# niveau du profil de chasseur (copie de sécurité locale, propre à chaque PC)
+profil_chasseur*.json

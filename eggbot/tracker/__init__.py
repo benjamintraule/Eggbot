@@ -120,6 +120,11 @@ def toggle_window() -> None:
     _request("toggle")
 
 
+def open_tab(tab: str) -> None:
+    """Ouvre le panneau Tracker sur un onglet (ex. « profile » : clic sur la barre d'XP du HUD)."""
+    _request("tab:" + tab)
+
+
 def take_open_request():
     """Utilisée par le HUD à chaque tick : None, "show" ou "toggle" (une fois par demande)."""
     with _lock:
@@ -142,6 +147,32 @@ def hunter_level() -> int:
         return profile.cached_level(store())
     except Exception:
         return 1
+
+
+_xpc = {"t": 0.0, "v": None, "gain": 0, "gain_t": 0.0, "last": None}
+
+
+def xp_progress():
+    """Pour la barre d'XP du HUD : (niveau, XP dans le niveau, XP du niveau entier, gain récent, âge du gain en s) ou None.
+    Recalculé au plus toutes les 1,5 s : l'XP monte EN DIRECT à chaque rencontre / œuf de la chasse en cours."""
+    import time as _t
+    now = _t.time()
+    try:
+        if now - _xpc["t"] > 1.5:
+            from . import profile
+            s = profile.stats(store())
+            xp = s["xp"]
+            if _xpc["last"] is not None and xp > _xpc["last"]:
+                _xpc["gain"] = (_xpc["gain"] if now - _xpc["gain_t"] < 4 else 0) + xp - _xpc["last"]
+                _xpc["gain_t"] = now
+            _xpc["last"] = xp
+            _xpc["v"] = (s["level"], s["xp_in"], s["xp_need"])
+            _xpc["t"] = now
+    except Exception:
+        return None
+    if _xpc["v"] is None:
+        return None
+    return (*_xpc["v"], _xpc["gain"], now - _xpc["gain_t"])
 
 
 def bar_label() -> str:

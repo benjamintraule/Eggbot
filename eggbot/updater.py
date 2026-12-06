@@ -23,7 +23,8 @@ from .logger import log
 ASSET_NAME = "EggBot.zip"
 # fichiers propres à chaque PC : jamais écrasés par une mise à jour (ils ne sont de toute façon pas dans EggBot.zip)
 USER_FILES = ("config.json", "targets.json", "live_settings.json", "iv_rules.json", "route_fetch_egg.json", "route_return.json",
-              "autoscale.json", "legend_settings.json", "calibration_meta.json", "learned.json")
+              "autoscale.json", "legend_settings.json", "calibration_meta.json", "learned.json",
+              "tracker.json", "profil_chasseur.json", "hub_pos.json")
 USER_DIRS = ("logs", "debug")
 TIMEOUT = 8
 
