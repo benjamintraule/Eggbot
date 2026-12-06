@@ -11,4 +11,12 @@ autoscale.json
 calibration_meta.json
 calibration_debug.png
 learned.json
+tracker.json
+cache/
+tracker.json.tmp
 update.log
+
+# copies de sécurité et rendus de test locaux
+_sauvegarde_avant_barre/
+tests/render/
+_sauvegarde_avant_nettoyage/

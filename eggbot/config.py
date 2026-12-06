@@ -356,6 +356,11 @@ SOUND_ENABLED = True         # bips (peut être coupé depuis le menu)
 HIDE_CONSOLE = True          # cache la console (cmd) après le lancement ; la rouvrir : menu > « Afficher la console »
 
 # Réglages modifiables pendant l'exécution (boutons du menu)
+# Tracker : PC sans Shiny Tracker (ta VM) -> mets {"TRACKER_USE_SHARED": true} dans SON config.json pour y voir le shiny dex
+# et l'historique du PC qui a Shiny Tracker (copie eggbot/tracker/data/progress_shared.json, envoyée avec le bot sur GitHub).
+# Laissé à False partout ailleurs : quelqu'un à qui tu donnes le bot ne voit jamais ta progression.
+TRACKER_USE_SHARED = False
+TRACKER_KEY = "f6"          # ouvre / ferme le panneau Tracker sous le HUD (chasse, carte, Pokédex). "" = pas de touche
 RUNTIME = {"sound": SOUND_ENABLED, "hud": OVERLAY_ENABLED, "console": True, "quit": False, "iv_hud": IV_HUD_ENABLED, "targets": False,
            "auto_iv": True, "egg_screen": True}
 

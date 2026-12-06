@@ -206,6 +206,8 @@ def _announce_shiny(n: int) -> None:
     log("Chasse herbes miel : " + msg)
     ui_set(state="done", title="SHINY TROUVÉ !", action=msg)
     notify("jackpot")
+    from . import tracker
+    tracker.on_shiny("wild")                # shiny dex + fin de chasse (espèce lue dans le journal du jeu)
 
 
 def _recover_or_stop(c, why: str, n: int, stop_msg: str, tag: str) -> bool:

@@ -151,6 +151,8 @@ def run() -> None:
                 save_debug("shunt_shiny")
             except Exception:
                 pass
+            from . import tracker
+            tracker.on_shiny("wild")            # shiny dex + fin de chasse (espèce lue dans le journal du jeu)
             legend._found(attempt, "SHINY TROUVÉ !")
             return
         if not ready:

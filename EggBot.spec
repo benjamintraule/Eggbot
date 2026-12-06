@@ -32,6 +32,7 @@ ICON = "assets/eggbot.ico" if os.path.exists("assets/eggbot.ico") else None
 
 datas = [
     ("templates", "templates"),                 # images de reference (lecture seule)
+    ("eggbot/tracker/data", "eggbot/tracker/data"),   # tracker shiny : rencontres, carte, sprites (lecture seule)
     ("defaults", "defaults"),                   # calibrations / trajets / regles livres : copies a cote de l'exe au 1er lancement
     ("eggbot/config.py", "eggbot"),             # le HUD relit ce source pour recalculer les durees quand on change la vitesse du jeu
 ] + ([("assets/eggbot.ico", "assets")] if ICON else [])

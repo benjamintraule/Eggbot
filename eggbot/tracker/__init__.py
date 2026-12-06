@@ -1,0 +1,126 @@
+"""Tracker shiny intégré à EggBot (repris de Shiny Tracker) : compteur de rencontres, carte de Sinnoh cliquable, shiny dex.
+
+  data.py     données : espèces, lieux, rencontres (Poké Radar compris), carte
+  progress.py progression (tracker.json) + synchro en lecture seule avec Shiny Tracker
+  logcounter.py compteur en fond (journal du jeu)
+  window.py   panneau « Tracker » accroché sous le HUD (onglets Chasse / Carte / Pokédex, petit compteur pendant une chasse)
+
+API pour le reste du bot :
+  start()             lance le compteur (une seule fois)
+  on_shiny(kind)      un mode a trouvé un shiny : "wild" (espèce = dernière rencontre du journal) ou "egg" (espèce = cible de la chasse)
+  egg_hatched(n)      œufs éclos par le bot : comptent pour une chasse Masuda / Œufs
+  open_window()       demande au HUD de montrer le panneau Tracker ; toggle_window() : l'ouvre / le ferme (★, F6)
+"""
+import os
+import threading
+
+_lock = threading.Lock()
+_store = _counter = None
+_req = {"kind": None}            # demande pour le panneau : "show" (shiny trouvé) ou "toggle" (bouton ★ / F6)
+
+
+def store():
+    global _store
+    with _lock:
+        if _store is None:
+            from ..config import DATA_DIR
+            from .progress import Store
+            from .data import DATA_DIR as _TRK_DATA
+            from .. import config as _cfg
+            # progress_shared.json : écrit sur le PC qui a Shiny Tracker ; LU seulement là où on l'a demandé (config.json de la VM :
+            # "TRACKER_USE_SHARED": true). Sans ça, quelqu'un à qui on donne le bot ne voit jamais la progression d'un autre.
+            _store = Store(os.path.join(DATA_DIR, "tracker.json"), shared_path=os.path.join(_TRK_DATA, "progress_shared.json"),
+                           read_shared=bool(getattr(_cfg, "TRACKER_USE_SHARED", False)))
+        return _store
+
+
+def counter():
+    return _counter
+
+
+def start():
+    """Lance le compteur de fond (sans effet s'il tourne déjà). Ne lève jamais d'exception."""
+    global _counter
+    try:
+        with _lock:
+            if _counter is not None:
+                return _counter
+        s = store()
+        from .logcounter import Counter
+        c = Counter(s)
+        c.start()
+        _counter = c
+        return c
+    except Exception as e:
+        try:
+            from ..logger import log
+            log(f"Tracker : compteur indisponible ({e!r})")
+        except Exception:
+            pass
+        return None
+
+
+def on_shiny(kind: str = "wild", place: str = "") -> None:
+    """Appelée par les modes quand l'étoile shiny est vue. Ajoute l'espèce au shiny dex et clôt la chasse si c'est la cible."""
+    try:
+        s = store()
+        sid = None
+        if kind == "wild":
+            if _counter is not None and _counter.watcher is not None:
+                try:
+                    for e in _counter.watcher.poll():        # lit les toutes dernières lignes (le combat vient de commencer)
+                        _counter.handle(e)
+                except Exception:
+                    pass
+            last = s.s.get("last_encounter")
+            sid = last[0] if last else None
+        entry = s.shiny_found(sid or s.hunt.get("target"), source="EggBot", place=place)
+        from ..logger import log
+        from . import data
+        log(f"Tracker : shiny ajouté au dex : {data.name(entry['target'])}" + (" (phase)" if entry["phase"] else ""))
+        _request("show")
+    except Exception as e:
+        try:
+            from ..logger import log
+            log(f"Tracker : shiny non enregistré ({e!r})")
+        except Exception:
+            pass
+
+
+def egg_hatched(n: int = 1) -> None:
+    """Appelée à chaque œuf éclos par le bot (logger.bump("hatched"))."""
+    try:
+        store().hatched(n)
+    except Exception:
+        pass
+
+
+def _request(kind: str) -> None:
+    with _lock:
+        if _req["kind"] != "show":                     # « montrer » l'emporte sur « basculer »
+            _req["kind"] = kind
+
+
+def open_window() -> None:
+    """Montre le panneau Tracker sous le HUD."""
+    _request("show")
+
+
+def toggle_window() -> None:
+    """Bouton ★ du HUD / touche F6 : ouvre ou ferme le panneau Tracker."""
+    _request("toggle")
+
+
+def take_open_request():
+    """Utilisée par le HUD à chaque tick : None, "show" ou "toggle" (une fois par demande)."""
+    with _lock:
+        kind, _req["kind"] = _req["kind"], None
+    return kind
+
+
+def panel_shown() -> bool:
+    try:
+        from .window import shown
+        return shown()
+    except Exception:
+        return False

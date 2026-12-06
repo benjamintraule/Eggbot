@@ -50,6 +50,12 @@ def log(msg: str) -> None:
 
 def bump(key: str, n: int = 1) -> None:
     stats[key] = stats.get(key, 0) + n
+    if key == "hatched":                 # tracker shiny : un œuf éclos = une « rencontre » pour une chasse Masuda / Œufs
+        try:
+            from . import tracker
+            tracker.egg_hatched(n)
+        except Exception:
+            pass
 
 
 def duration() -> float:

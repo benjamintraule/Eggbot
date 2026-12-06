@@ -1,0 +1,776 @@
+{
+"when": 1796552537,
+"dex": {
+"XERNEAS": {
+"first": 1795105310,
+"n": 1,
+"count": 769
+},
+"BULBASAUR": {
+"first": 1795544309,
+"n": 2,
+"count": 946
+},
+"IVYSAUR": {
+"first": 1795549378,
+"n": 1,
+"count": 1164
+},
+"CHARMELEON": {
+"first": 1795552600,
+"n": 1,
+"count": 946
+},
+"CHARMANDER": {
+"first": 1795552836,
+"n": 4,
+"count": 58
+},
+"GIBLE": {
+"first": 1795595708,
+"n": 2,
+"count": 1654
+},
+"GABITE": {
+"first": 1795636388,
+"n": 1,
+"count": 6272
+},
+"PIPLUP": {
+"first": 1795639388,
+"n": 2,
+"count": 202
+},
+"EMPOLEON": {
+"first": 1795645507,
+"n": 1,
+"count": 450
+},
+"BAYLEEF": {
+"first": 1795681647,
+"n": 1,
+"count": 784
+},
+"CHIKORITA": {
+"first": 1795685324,
+"n": 2,
+"count": 1940
+},
+"CYNDAQUIL": {
+"first": 1795716993,
+"n": 3,
+"count": 1436
+},
+"ABSOL": {
+"first": 1795769481,
+"n": 1,
+"count": 5004
+},
+"SCYTHER": {
+"first": 1795802322,
+"n": 1,
+"count": 3306
+},
+"SCIZOR": {
+"first": 1795806973,
+"n": 1,
+"count": 2458
+},
+"CHESPIN": {
+"first": 1795808888,
+"n": 1,
+"count": 694
+},
+"SQUIRTLE": {
+"first": 1796054342,
+"n": 3,
+"count": 1088
+},
+"BLISSEY": {
+"first": 1796098140,
+"n": 1,
+"count": 1552
+},
+"CHANSEY": {
+"first": 1796141698,
+"n": 1,
+"count": 1570
+},
+"TEPIG": {
+"first": 1796147068,
+"n": 3,
+"count": 1898
+},
+"ABRA": {
+"first": 1796067840,
+"n": 2,
+"count": 3778
+},
+"MILTANK": {
+"first": 1796239144,
+"n": 1,
+"count": 1436
+},
+"DRAMPA": {
+"first": 1796270900,
+"n": 1,
+"count": 380
+},
+"HERACROSS": {
+"first": 1796271934,
+"n": 1,
+"count": 40
+},
+"FENNEKIN": {
+"first": 1796272092,
+"n": 3,
+"count": 3328
+},
+"PUPITAR": {
+"first": 1796309608,
+"n": 1,
+"count": 1696
+},
+"LARVITAR": {
+"first": 1796309608,
+"n": 2,
+"count": 3492
+},
+"TORCHIC": {
+"first": 1796321020,
+"n": 1,
+"count": 2150
+},
+"COMBUSKEN": {
+"first": 1796325091,
+"n": 1,
+"count": 2726
+},
+"GOOMY": {
+"first": 1794654000,
+"n": 1
+},
+"FROAKIE": {
+"first": 1794654000,
+"n": 1
+}
+},
+"history": [
+{
+"target": "XERNEAS",
+"count": 769,
+"battles": 200,
+"method": "Soft resets",
+"odds": 4096.0,
+"when": 1795105310,
+"started": 1795104086,
+"secs": 1153,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "BULBASAUR",
+"count": 946,
+"battles": 464,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1795544309,
+"started": 1795507890,
+"secs": 7883,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "BULBASAUR",
+"count": 138,
+"battles": 64,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1795547195,
+"started": 1795544309,
+"secs": 871,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "IVYSAUR",
+"count": 1164,
+"battles": 582,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1795549378,
+"started": 1795547195,
+"secs": 2098,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "CHARMELEON",
+"count": 946,
+"battles": 470,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1795552600,
+"started": 1795550423,
+"secs": 1690,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "CHARMANDER",
+"count": 58,
+"battles": 29,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1795552836,
+"started": 1795552600,
+"secs": 101,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "CHARMANDER",
+"count": 2124,
+"battles": 1062,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1795556824,
+"started": 1795552836,
+"secs": 3829,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "GIBLE",
+"count": 1654,
+"battles": 827,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1795595708,
+"started": 1795592571,
+"secs": 3063,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "GABITE",
+"count": 6272,
+"battles": 3135,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1795636388,
+"started": 1795595708,
+"secs": 11020,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "GIBLE",
+"count": 868,
+"battles": 434,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1795637983,
+"started": 1795636388,
+"secs": 1513,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "PIPLUP",
+"count": 202,
+"battles": 101,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1795639388,
+"started": 1795638576,
+"secs": 352,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "PIPLUP",
+"count": 2930,
+"battles": 1465,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1795644656,
+"started": 1795639388,
+"secs": 5192,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "EMPOLEON",
+"count": 450,
+"battles": 225,
+"method": "Promenade",
+"odds": null,
+"when": 1795645507,
+"started": 1795644656,
+"secs": 0,
+"phase": true,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "BAYLEEF",
+"count": 784,
+"battles": 390,
+"method": "Promenade",
+"odds": null,
+"when": 1795681647,
+"started": 1795680167,
+"secs": 0,
+"phase": true,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "CHIKORITA",
+"count": 1940,
+"battles": 968,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1795685324,
+"started": 1795681778,
+"secs": 3480,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "CHIKORITA",
+"count": 854,
+"battles": 427,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1795687681,
+"started": 1795685324,
+"secs": 1543,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "CYNDAQUIL",
+"count": 1436,
+"battles": 718,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1795716993,
+"started": 1795687828,
+"secs": 3377,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "CYNDAQUIL",
+"count": 1938,
+"battles": 969,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1795721323,
+"started": 1795716993,
+"secs": 4227,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "CYNDAQUIL",
+"count": 728,
+"battles": 364,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1795722970,
+"started": 1795721323,
+"secs": 1592,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "ABSOL",
+"count": 5004,
+"battles": 2511,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1795769481,
+"started": 1795376352,
+"secs": 32199,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "SCYTHER",
+"count": 3306,
+"battles": 1653,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1795802322,
+"started": 1795769546,
+"secs": 6082,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "SCIZOR",
+"count": 2458,
+"battles": 1229,
+"method": "Promenade",
+"odds": null,
+"when": 1795806973,
+"started": 1795802322,
+"secs": 0,
+"phase": true,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "CHESPIN",
+"count": 694,
+"battles": 347,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1795808888,
+"started": 1795807518,
+"secs": 1273,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "CHARMANDER",
+"count": 2416,
+"battles": 1208,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1796050694,
+"started": 1795723240,
+"secs": 4602,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "CHARMANDER",
+"count": 1888,
+"battles": 934,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1796054263,
+"started": 1796050694,
+"secs": 3545,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "SQUIRTLE",
+"count": 1088,
+"battles": 544,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1796056577,
+"started": 1796054342,
+"secs": 2172,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "SQUIRTLE",
+"count": 184,
+"battles": 92,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1796058091,
+"started": 1796056577,
+"secs": 334,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "SQUIRTLE",
+"count": 4858,
+"battles": 2429,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1796067177,
+"started": 1796058091,
+"secs": 9009,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "BLISSEY",
+"count": 1552,
+"battles": 501,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1796141698,
+"started": 1796098140,
+"secs": 2389,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "CHANSEY",
+"count": 1570,
+"battles": 774,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1796146958,
+"started": 1796141698,
+"secs": 3075,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "TEPIG",
+"count": 1898,
+"battles": 949,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1796150439,
+"started": 1796147068,
+"secs": 3269,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "TEPIG",
+"count": 1168,
+"battles": 584,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1796152429,
+"started": 1796150439,
+"secs": 1943,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "TEPIG",
+"count": 1078,
+"battles": 539,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1796154260,
+"started": 1796152429,
+"secs": 1793,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "ABRA",
+"count": 3778,
+"battles": 1840,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1796238749,
+"started": 1796067840,
+"secs": 6924,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "ABRA",
+"count": 156,
+"battles": 78,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1796239065,
+"started": 1796238749,
+"secs": 256,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "MILTANK",
+"count": 1436,
+"battles": 717,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1796241732,
+"started": 1796239144,
+"secs": 2541,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "DRAMPA",
+"count": 380,
+"battles": 190,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1796271878,
+"started": 1796270900,
+"secs": 791,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "HERACROSS",
+"count": 40,
+"battles": 18,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1796272026,
+"started": 1796271934,
+"secs": 55,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "FENNEKIN",
+"count": 3328,
+"battles": 1664,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1796306848,
+"started": 1796272092,
+"secs": 5739,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "PUPITAR",
+"count": 1696,
+"battles": 848,
+"method": "Promenade",
+"odds": null,
+"when": 1796312560,
+"started": 1796309608,
+"secs": 0,
+"phase": true,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "LARVITAR",
+"count": 3492,
+"battles": 1746,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1796315689,
+"started": 1796309608,
+"secs": 6028,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "TORCHIC",
+"count": 2150,
+"battles": 1075,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1796325091,
+"started": 1796321020,
+"secs": 3612,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "COMBUSKEN",
+"count": 2726,
+"battles": 1363,
+"method": "Herbes rares",
+"odds": 2048.0,
+"when": 1796357926,
+"started": 1796325091,
+"secs": 4595,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "GOOMY",
+"count": 0,
+"battles": 0,
+"method": "Ajouté à la main",
+"odds": null,
+"when": 1794654000,
+"phase": false,
+"source": "Shiny Tracker",
+"place": "Route 210"
+},
+{
+"target": "FROAKIE",
+"count": 0,
+"battles": 0,
+"method": "Ajouté à la main",
+"odds": null,
+"when": 1794654000,
+"phase": false,
+"source": "Shiny Tracker",
+"place": "Route 209"
+},
+{
+"target": "FENNEKIN",
+"count": 0,
+"battles": 0,
+"method": "Ajouté à la main",
+"odds": null,
+"when": 1796309515,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "FENNEKIN",
+"count": 0,
+"battles": 0,
+"method": "Ajouté à la main",
+"odds": null,
+"when": 1796309525,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+},
+{
+"target": "LARVITAR",
+"count": 0,
+"battles": 0,
+"method": "Ajouté à la main",
+"odds": null,
+"when": 1796329313,
+"phase": false,
+"source": "Shiny Tracker",
+"place": ""
+}
+],
+"bot_dex": {},
+"bot_history": []
+}

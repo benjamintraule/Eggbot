@@ -374,6 +374,9 @@ class BarView:
             else:
                 hub._sel, hub._panel, hub._ptab = rest, "mode", "set"
             hub.save_pos()
+        elif k == "tracker":
+            from .. import tracker
+            tracker.toggle_window()
         elif k == "outils":
             hub._panel = None if hub._panel == "tools" else "tools"
         elif k == "ptab":
@@ -829,7 +832,10 @@ class BarView:
         ox1 = W - 14 - w
         on = hub._panel == "tools"
         self.chip_btn("outils", ox1, y1, W - 14, y2, "Outils", on=on, outline_acc=not on)
-        self.speed_chips(x + 4, y1, y2, ox1 - 8)
+        tx1 = ox1 - 5 - (y2 - y1 + 6)                          # ★ = fenêtre Tracker : chasse, carte, shiny dex (F6)
+        from .. import tracker as _trk
+        self.chip_btn("tracker", tx1, y1, ox1 - 5, y2, "★", on=_trk.panel_shown())
+        self.speed_chips(x + 4, y1, y2, tx1 - 8)
 
     def speed_chips(self, x, y1, y2, xmax):
         """Vitesse du jeu ×1..×4 (à côté de Bonheur) : clic = change tout de suite les trajets et pauses du bot ; molette = ± 1."""

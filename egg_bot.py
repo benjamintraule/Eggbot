@@ -229,6 +229,13 @@ def main() -> None:
     utility = any(f in sys.argv for f in UTILITY_FLAGS)
     if not utility:
         register_pause_hotkey()      # touche PAUSE_KEY (F7 par défaut) : pause / reprise
+        try:                         # tracker shiny : compteur de rencontres en fond (journal du jeu) + synchro Shiny Tracker
+            from eggbot import tracker
+            tracker.start()
+            import atexit
+            atexit.register(lambda: tracker.store().flush(force=True))
+        except Exception as _e:
+            log(f"Tracker : démarrage impossible ({_e!r})")
         try:
             from eggbot import __version__
             log(f"EggBot {__version__}")

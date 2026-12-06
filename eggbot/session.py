@@ -1008,6 +1008,9 @@ def _lost_recover(shiny_only: bool, lot: int, err: BaseException, streak: int) -
             notify("alert")
             raise SystemExit(f"Perdu, et équipe illisible ({res['error']}) : je m'arrête SANS reset pour ne rien perdre.")
         if res.get("shinies"):
+            from . import tracker
+            for _ in res["shinies"]:
+                tracker.on_shiny("egg")         # shiny dex : espèce = cible de la chasse du tracker
             ui_set(state="done", title="SHINY trouvé !")
             notify("done")
             raise SystemExit("Perdu, mais un SHINY est dans l'équipe : je m'arrête SANS reset, sauvegarde si tu veux le garder.")
@@ -1113,6 +1116,10 @@ def _express_loop(shiny_only: bool, count: int, start_eggs: int, start_hatched: 
         if ev["matches"]:
             found.append("cible : " + ", ".join(f"règle {k + 1} (emplacement {slot(i)})" for i, k in ev["matches"]))
         if found:                                    # trouvé : on s'arrête, PAS de reset (sinon on perd les Pokémon)
+            if "SHINY" in found:
+                from . import tracker
+                for _ in res.get("shinies") or []:
+                    tracker.on_shiny("egg")         # shiny dex : espèce = cible de la chasse du tracker
             title = " + ".join(found) + " trouvé !"
             ui_set(state="done", title=title)
             if rules and ev["matches"]:

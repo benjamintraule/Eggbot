@@ -21,6 +21,7 @@ C'est normal pour un programme qui lit l'écran et simule des touches, sans sign
 
 2. TOUCHES UTILES
 -----------------
+F6   ouvrir / fermer le panneau Tracker sous le HUD (compteur shiny, carte, Pokédex) ; bouton ★ dans la barre = pareil
 F7   pause / reprise
 F10  démarrer / arrêter l'enregistrement d'un trajet (Outils > Calibrer)
 F12  ARRÊT D'URGENCE
@@ -103,7 +104,21 @@ Au premier lancement il y copie les réglages par défaut ; il n'écrase jamais 
 Pour repartir de zéro : ferme le bot et supprime les fichiers .json autres que config.json (ils seront recréés).
 
 
-8. BON À SAVOIR
+8. TRACKER SHINY (bouton ★ ou F6)
+---------------------------------
+Un panneau accroché sous le HUD (il le suit, ne prend jamais le focus du jeu), à 3 onglets, repris de Shiny Tracker :
+ - Chasse : compteur de rencontres lu dans le journal du jeu, en permanence (que ce soit le bot ou toi qui joues).
+   Choisis la cible et la méthode (herbes rares 1/2048, Masuda 1/1365...). Les œufs éclos par le bot comptent pour Masuda / Œufs.
+   Chasses en pause, historique des shiny, chaîne Poké Radar et chance exacte lue dans le journal.
+ - Carte : Sinnoh dessinée depuis les fichiers du jeu. Clique une route, une ville ou une pastille (grotte, forêt...) : ses Pokémon
+   par méthode, taux matin / jour / nuit, ceux du Poké Radar (★ = seulement au Radar). Cadre doré = là où vit ta cible.
+ - Shiny Dex : se remplit tout seul quand le bot trouve un shiny (herbes miel, légendaire, œufs). Ajout / retrait à la main possible.
+Shiny Tracker : s'il est installé sur ce PC, sa progression est relue en continu (LECTURE SEULE, ses fichiers ne sont jamais modifiés) :
+shiny dex, historique, chasse en cours et chasses en pause. Les deux lisent le même journal : les compteurs ne s'additionnent jamais.
+Ta progression est dans tracker.json (dossier du bot) ; elle reste sur chaque PC (pas envoyée sur GitHub).
+
+
+9. BON À SAVOIR
 ---------------
  - Le bot simule des touches : garde la fenêtre du jeu visible, et ne tape pas au clavier dans une autre fenêtre pendant qu'il tourne.
  - Pause à tout moment avec F7, arrêt immédiat avec F12.

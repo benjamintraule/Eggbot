@@ -64,7 +64,9 @@ class Hub:
     def _register_hotkeys(self) -> None:
         try:
             import keyboard
-            for key, fn in ((HUD_TOGGLE_KEY, self.toggle_visible), (HUD_HOME_KEY, self.reset_position)):
+            from .. import tracker
+            for key, fn in ((HUD_TOGGLE_KEY, self.toggle_visible), (HUD_HOME_KEY, self.reset_position),
+                            (globals().get("TRACKER_KEY", "f6"), tracker.toggle_window)):
                 if key:
                     keyboard.add_hotkey(key, fn)
         except Exception as e:
@@ -429,6 +431,17 @@ class Hub:
             def tick() -> None:
                 try:
                     v["tick"] += 1
+                    try:                                   # panneau Tracker accroché sous le HUD (bouton ★, F6, shiny trouvé)
+                        from .. import tracker
+                        from ..tracker import window as _tw
+                        _req = tracker.take_open_request()
+                        if _req:
+                            _tw.open_or_focus(root, toggle=(_req == "toggle"))
+                        _tw.follow(root, v.get("anchor"), v.get("shown", True), int(v.get("h", 0) * v.get("k", 1.0)))
+                    except Exception as _e:
+                        if not v.get("trk_err"):
+                            v["trk_err"] = True
+                            _print(f"(Tracker : panneau impossible à afficher : {_e!r})")
                     if v["tick"] % 5 == 1:
                         win, anchor = self._find_game() if self.anchor_title else (None, None)
                         if win is not None:
