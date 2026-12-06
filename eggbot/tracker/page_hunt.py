@@ -2,6 +2,7 @@
 quel jour (◀ ▶), chasses en pause et historique des shiny. « Lancer la chasse » réduit la fenêtre au petit compteur."""
 import datetime
 import math
+import time
 import tkinter as tk
 
 from . import data
@@ -424,14 +425,53 @@ class HuntPage:
         except Exception:
             pass
 
+    def _finish(self, i):
+        """Termine une chasse en pause et affiche son petit résumé (rencontres, temps, XP gagnée), avec « Annuler » pendant 10 s."""
+        from . import profile as PR
+        r = self.st.paused()[i] if 0 <= i < len(self.st.paused()) else None
+        if r is None:
+            return
+        lv0 = PR.stats(self.st)["level"]
+        done = self.st.finish_paused(i)
+        if not done:
+            return
+        xp = int(PR.hunt_xp(dict(done, method=PR.METHODS_NAME(done.get("method")))))
+        self._summary = (done, xp, lv0, time.time())
+        self.refresh(force=True)
+
+    def _summary_box(self):
+        sm = getattr(self, "_summary", None)
+        if not sm or time.time() - sm[3] > 12:
+            return
+        done, xp, lv0, t0 = sm
+        box = tk.Frame(self.pbox, bg=T["row_hi"], highlightthickness=1, highlightbackground=T["acc1"])
+        box.pack(fill="x", pady=(2, 6))
+        img = self.w.img.get(done.get("target"), 36)
+        a = tk.Label(box, image=img or "", bg=T["row_hi"], width=40)
+        a.image = img
+        a.pack(side="left", padx=4, pady=4)
+        Button(box, "Annuler", small=True, command=lambda: (self.st.unfinish(done), setattr(self, "_summary", None),
+                                                           self.refresh(force=True))).pack(side="right", padx=6)
+        col = tk.Frame(box, bg=T["row_hi"])
+        col.pack(side="left", fill="x", expand=True)
+        tk.Label(col, text=f"✓ Chasse {data.name(done.get('target'))} terminée", bg=T["row_hi"], fg=T["acc1"], font=(FONT_B, 10),
+                 anchor="w").pack(fill="x")
+        secs = int(done.get("secs") or 0)
+        txt = f"{fmt_n(done.get('count'))} rencontres" + (f" en {fmt_t(secs)}" if secs else "") + f"  ·  +{fmt_n(xp)} XP gagnés"
+        txt += "  ·  gardée dans tes stats et ton niveau"
+        fit(tk.Label(col, text=txt, bg=T["row_hi"], fg=T["text"], font=(FONT, 9), anchor="w"), wrap=False).pack(fill="x")
+        self.pcard.after(12500, lambda: self.refresh(force=True))
+
     def _paused_card(self):
         rows = self.st.paused()
         for c in self.pbox.winfo_children():
             c.destroy()
-        if not rows:
+        sm = getattr(self, "_summary", None)
+        if not rows and not (sm and time.time() - sm[3] <= 12):
             self.pcard.pack_forget()
             return
         self.pcard.pack(fill="x", pady=(0, 10))
+        self._summary_box()
         for i, r in enumerate(rows[:12]):
             row = tk.Frame(self.pbox, bg=T["row"])
             row.pack(fill="x", pady=2)
@@ -439,7 +479,7 @@ class HuntPage:
             a = tk.Label(row, image=img or "", bg=T["row"], width=40)
             a.image = img
             a.pack(side="left", padx=4)
-            Button(row, "✕", small=True, danger=True, command=lambda i=i: self.st.delete_paused(i)).pack(side="right", padx=4)
+            Button(row, "■ Terminer", small=True, command=lambda i=i: self._finish(i)).pack(side="right", padx=4)
             Button(row, "Reprendre", small=True, accent=True, command=lambda i=i: (self.st.resume(i), self.w.to_compact())).pack(side="right")
             col = tk.Frame(row, bg=T["row"])
             col.pack(side="left", fill="x", expand=True)

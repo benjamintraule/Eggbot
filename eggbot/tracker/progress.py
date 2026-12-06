@@ -126,7 +126,7 @@ def _upgrade(h: dict) -> dict:
 
 
 def empty_state() -> dict:
-    return {"version": 2, "hunt": new_hunt(), "paused": [], "history": [], "dex": {}, "dex_hidden": [],
+    return {"version": 2, "hunt": new_hunt(), "paused": [], "ended": [], "history": [], "dex": {}, "dex_hidden": [],
             "world": {"encounters": 0, "battles": 0, "shinies": 0, "eggs": 0}, "radar": {"chain": 0, "species": None, "best": 0},
             "last_chance": None, "last_encounter": None, "setup": {}, "settings": {}, "pending": None, "st": {"dir": None, "mtime": 0, "seen": None, "runs": []}}
 
@@ -353,6 +353,34 @@ class Store:
                 self.s["paused"].insert(0, {**cur, "status": "paused"})
             self.s["hunt"] = _upgrade({**new_hunt(), **run, "status": "running", "last": 0})
             self.touch(True)
+
+    def finish_paused(self, i: int):
+        """« Terminer » une chasse en pause sans shiny : elle part dans les chasses terminées (rencontres, temps et XP gardés, elle
+        compte toujours dans les stats et le niveau). Retourne la chasse terminée (ou None)."""
+        with self.lock:
+            if not (0 <= i < len(self.s["paused"])):
+                return None
+            r = self.s["paused"].pop(i)
+            r = {**r, "status": "ended", "ended": _now()}
+            self.s.setdefault("ended", []).insert(0, r)
+            del self.s["ended"][500:]
+            self.touch(True)
+            return dict(r)
+
+    def unfinish(self, r) -> None:
+        """Annuler « Terminer » : la chasse revient dans les chasses en pause."""
+        with self.lock:
+            lst = self.s.setdefault("ended", [])
+            for j, e in enumerate(lst):
+                if e.get("ended") == r.get("ended") and e.get("target") == r.get("target"):
+                    lst.pop(j)
+                    self.s["paused"].insert(0, {**e, "status": "paused"})
+                    self.touch(True)
+                    return
+
+    def ended(self) -> list:
+        with self.lock:
+            return [dict(r) for r in self.s.get("ended") or []]
 
     def delete_paused(self, i: int) -> None:
         with self.lock:

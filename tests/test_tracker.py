@@ -229,6 +229,16 @@ _x1 = _PRT.stats(s8)["xp"]
 s8.s["history"] = []                                     # des données disparaissent (chasse supprimée, synchro...)
 _x2 = _PRT.stats(s8)["xp"]
 check(_x1 > 0 and _x2 == _x1, f"profil : l'XP ne redescend jamais ({_x1} -> {_x2})")
+s9 = Store(os.path.join(tmp, "t9.json"), st_dir=os.path.join(tmp, "nost9"))
+_PRT.stats(s9)
+s9.s["paused"] = [dict(P.new_hunt("CHIMCHAR", "rare"), count=1760, secs=2979, status="paused")] if hasattr(P, "new_hunt") else []
+_xa = _PRT.stats(s9)["xp"]
+_done = s9.finish_paused(0)
+_xb = _PRT.stats(s9)["xp"]
+check(_done and not s9.paused() and len(s9.ended()) == 1 and _xb == _xa and _xa >= 120,
+      f"chasse en pause « Terminée » : gardée (rencontres, temps), l'XP ne bouge pas ({_xa} -> {_xb})")
+s9.unfinish(_done)
+check(len(s9.paused()) == 1 and not s9.ended(), "« Annuler » : la chasse revient dans les chasses en pause")
 import json as _json
 _bk = _json.load(open(os.path.join(tmp, "profil_chasseur_t8.json"), encoding="utf-8"))
 s8b = Store(os.path.join(tmp, "t8.json"), st_dir=os.path.join(tmp, "nost8"))

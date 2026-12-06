@@ -339,9 +339,10 @@ def stats(st) -> dict:
                 grit += 1
     luckh = sum(1 for r in hist if r.get("count") and r.get("odds") and r["count"] / max(1, r["odds"]) < 0.5)
     enc = sum(int(r.get("count") or 0) for r in hist)
-    enc += sum(int(r.get("count") or 0) for r in st.paused()) + int(st.hunt.get("count") or 0)
+    ended = st.ended() if hasattr(st, "ended") else []        # chasses terminées sans shiny : elles comptent toujours
+    enc += sum(int(r.get("count") or 0) for r in st.paused() + ended) + int(st.hunt.get("count") or 0)
     enc = max(enc, int(s["world"].get("encounters") or 0))
-    secs = sum(int(r.get("secs") or 0) for r in hist) + sum(int(r.get("secs") or 0) for r in st.paused()) + int(st.hunt.get("secs") or 0)
+    secs = sum(int(r.get("secs") or 0) for r in hist) + sum(int(r.get("secs") or 0) for r in st.paused() + ended) + int(st.hunt.get("secs") or 0)
     eggs = int(s["world"].get("eggs") or 0)
     egg_sh = sum(1 for r in hist if (r.get("method") or "").lower().startswith(("masuda", "œufs", "oeufs")))
     out = {"shinies": max(total_shinies(st, hist), len(shinies)), "hunt_shinies": len(shinies), "phases": len(phases), "species": len(dex), "rare": len(rare), "lucky": lucky, "grit": grit,
@@ -349,7 +350,7 @@ def stats(st) -> dict:
            "radar": int((s.get("radar") or {}).get("best") or 0), "families": _families(set(dex))}
     cur = dict(st.hunt)
     cur["method"] = METHODS_NAME(cur.get("method"))
-    hunts = hist + [dict(r, method=METHODS_NAME(r.get("method"))) for r in st.paused()] + [cur]
+    hunts = hist + [dict(r, method=METHODS_NAME(r.get("method"))) for r in st.paused() + ended] + [cur]
     sh_xp = sum(shiny_xp(r) for r in shinies)
     ph_xp = sum(shiny_xp(r) for r in phases)
     hunt = sum(hunt_xp(r) for r in hunts)
