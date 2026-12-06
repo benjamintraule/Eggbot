@@ -51,6 +51,8 @@ class MapPage:
         side = tk.Frame(f, bg=T["panel"], width=430, highlightthickness=1, highlightbackground=T["line"])
         side.pack(side="right", fill="y")
         side.pack_propagate(False)
+        # petit écran : le panneau de droite rétrécit pour laisser de la place à la carte
+        f.bind("<Configure>", lambda e: side.configure(width=int(max(300, min(430, e.width * 0.36)))), add="+")
         # ---- carte
         wrap = tk.Frame(f, bg=T["bg"])
         wrap.pack(side="left", fill="both", expand=True, padx=(0, 10))
@@ -66,19 +68,35 @@ class MapPage:
         Button(bar, "+", small=True, command=lambda: self.zoom_at(1.25)).pack(side="right")
         bar2 = tk.Frame(wrap, bg=T["bg"])
         bar2.pack(fill="x", pady=(0, 6))
-        self.q = tk.StringVar()
+        self.q = tk.StringVar(master=win.top)
         e = tk.Entry(bar2, textvariable=self.q, bg=T["row"], fg=T["text"], insertbackground=T["text"], relief="flat", width=20,
                      font=(FONT, 10), highlightthickness=1, highlightbackground=T["line"], highlightcolor=T["acc1"])
         e.pack(side="left", ipady=3)
         win.typing(e)
         e.bind("<Return>", lambda ev: self._search())
         Button(bar2, "Chercher", small=True, command=self._search).pack(side="left", padx=4)
-        self.b_rare = Button(bar2, "✿ Herbes rares", small=True, command=self._toggle_rare)
-        self.b_rare.pack(side="left", padx=(10, 2))
-        Button(bar2, "◀", small=True, command=lambda: self.set_day(self.day - datetime.timedelta(1), sync=True)).pack(side="left")
-        self.l_day = tk.Label(bar2, text="", bg=T["bg"], fg=T["text"], font=(FONT_B, 9))
+        # herbes rares + date : sur la même ligne que la recherche si la place le permet, sinon sur une ligne à elle
+        rbox = tk.Frame(wrap, bg=T["bg"])
+        self.b_rare = Button(rbox, "✿ Herbes rares", small=True, command=self._toggle_rare)
+        self.b_rare.pack(side="left", padx=(0, 2))
+        Button(rbox, "◀", small=True, command=lambda: self.set_day(self.day - datetime.timedelta(1), sync=True)).pack(side="left")
+        self.l_day = tk.Label(rbox, text="", bg=T["bg"], fg=T["text"], font=(FONT_B, 9))
         self.l_day.pack(side="left", padx=6)
-        Button(bar2, "▶", small=True, command=lambda: self.set_day(self.day + datetime.timedelta(1), sync=True)).pack(side="left")
+        Button(rbox, "▶", small=True, command=lambda: self.set_day(self.day + datetime.timedelta(1), sync=True)).pack(side="left")
+        self._rbox_mode = None
+
+        def place_rbox(width):
+            mode = "inline" if width >= 700 else "row"
+            if mode == self._rbox_mode:
+                return
+            self._rbox_mode = mode
+            rbox.pack_forget()
+            if mode == "inline":
+                rbox.pack(in_=bar2, side="left", padx=(10, 0))
+            else:
+                rbox.pack(fill="x", pady=(0, 6), after=bar2)
+        wrap.bind("<Configure>", lambda e: place_rbox(e.width), add="+")
+        place_rbox(800)
         self.cv = tk.Canvas(wrap, bg="#26608c", highlightthickness=1, highlightbackground=T["line"], cursor="fleur")
         self.cv.pack(fill="both", expand=True)
         self.cv.bind("<Configure>", lambda e: self._first_fit())
@@ -89,13 +107,14 @@ class MapPage:
         self.cv.bind("<ButtonRelease-1>", self._release)
         self.cv.bind("<Double-Button-1>", self._double)
         self.cv.bind("<MouseWheel>", self._wheel)                          # Windows
+        self.cv._wheel_own = True                                           # la molette zoome ici (pas de défilement)
         self.cv.bind("<Button-4>", lambda e: self.zoom_at(1.25, e.x, e.y))  # Linux
         self.cv.bind("<Button-5>", lambda e: self.zoom_at(0.8, e.x, e.y))
         opts = tk.Frame(side, bg=T["panel"])
         opts.pack(fill="x", padx=12, pady=(10, 0))
         self.b_radar = Button(opts, "Poké Radar seulement", small=True, command=self._toggle_radar)
         self.b_radar.pack(side="left", padx=(0, 4))
-        self.b_extra = Button(opts, "MODERN / MORE POKéMON", small=True, command=self._toggle_extra)
+        self.b_extra = Button(opts, "Pokémon modernes", small=True, command=self._toggle_extra)
         self.b_extra.pack(side="left")
         self.text = tk.Text(side, bg=T["panel"], fg=T["text"], relief="flat", wrap="word", font=(FONT, 10), cursor="arrow",
                             padx=12, pady=8, highlightthickness=0, spacing1=1, spacing3=1)

@@ -1,5 +1,5 @@
 {
-"when": 1796552537,
+"when": 1796571192,
 "dex": {
 "XERNEAS": {
 "first": 1795105310,
@@ -771,6 +771,231 @@
 "place": ""
 }
 ],
-"bot_dex": {},
+"bot_dex": {
+"CHARMANDER": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"PUPITAR": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"FENNEKIN": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"BLISSEY": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"SCIZOR": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"TEPIG": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"SQUIRTLE": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"CHIKORITA": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"ABRA": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"XERNEAS": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"GIBLE": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"CHARMELEON": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"COMBUSKEN": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"BAYLEEF": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"CYNDAQUIL": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"LARVITAR": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"CHANSEY": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"IVYSAUR": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"BULBASAUR": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"MILTANK": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"FROAKIE": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"SWAMPERT": {
+"first": 1796566031,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"PIPLUP": {
+"first": 1796566032,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"GABITE": {
+"first": 1796566032,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"DRAMPA": {
+"first": 1796566032,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"CHESPIN": {
+"first": 1796566032,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"HERACROSS": {
+"first": 1796566032,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"TORCHIC": {
+"first": 1796566032,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"GRENINJA": {
+"first": 1796566032,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"EMPOLEON": {
+"first": 1796566032,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"SCYTHER": {
+"first": 1796566032,
+"n": 1,
+"sources": [
+"jeu"
+]
+},
+"GOOMY": {
+"first": 1796566032,
+"n": 1,
+"sources": [
+"jeu"
+]
+}
+},
 "bot_history": []
 }

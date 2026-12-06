@@ -128,7 +128,7 @@ def _upgrade(h: dict) -> dict:
 def empty_state() -> dict:
     return {"version": 2, "hunt": new_hunt(), "paused": [], "history": [], "dex": {}, "dex_hidden": [],
             "world": {"encounters": 0, "battles": 0, "shinies": 0, "eggs": 0}, "radar": {"chain": 0, "species": None, "best": 0},
-            "last_chance": None, "last_encounter": None, "setup": {}, "st": {"dir": None, "mtime": 0, "seen": None, "runs": []}}
+            "last_chance": None, "last_encounter": None, "setup": {}, "settings": {}, "pending": None, "st": {"dir": None, "mtime": 0, "seen": None, "runs": []}}
 
 
 class Store:
@@ -140,6 +140,7 @@ class Store:
         self.read_shared = read_shared
         self.shared_path = shared_path          # copie du shiny dex / de l'historique pour les PC sans Shiny Tracker (la VM)
         self.lock = threading.RLock()
+        self.celebrate = None                   # dernier shiny à fêter à l'écran (lu puis effacé par la fenêtre)
         self.ver = 0                     # +1 à chaque changement : la fenêtre ne se redessine que si ça bouge
         self.s = empty_state()
         self._dirty_t = 0.0
@@ -198,6 +199,11 @@ class Store:
     def running(self) -> bool:
         return self.s["hunt"].get("status") == "running"
 
+    @property
+    def active(self) -> bool:
+        """Une chasse existe (lancée ou mise en pause) : le petit compteur reste affiché, même en pause ou juste après un shiny."""
+        return self.s["hunt"].get("status") in ("running", "paused")
+
     def chain(self) -> int:
         return int((self.s.get("radar") or {}).get("chain") or 0)
 
@@ -216,6 +222,9 @@ class Store:
             s["world"]["encounters"] += 1
             if battle_start:
                 s["world"]["battles"] += 1
+            p = s.get("pending")
+            if p and battle_start and now - (p.get("when") or now) > 5:
+                self.pending_lost()
             s["last_encounter"] = [sid, level, int(now)]
             if h.get("status") == "running" and not is_egg(h):
                 h["count"] += 1
@@ -352,6 +361,45 @@ class Store:
                 self.touch(True)
 
     # ------------------------------------------------------------------ shiny trouvé
+    # ------------------------------------------------------------------ shiny vu en combat -> capturé (ou perdu)
+    def shiny_seen(self, sid, source: str = "bot", place: str = "") -> dict:
+        """Le bot voit l'étoile shiny en combat. Rien n'entre dans le shiny dex tant qu'il n'est pas CAPTURÉ (il peut être mis K.O. ou
+        s'enfuir) : on note le shiny « en attente » et on prévient (écran + son)."""
+        with self.lock:
+            h = self.s["hunt"]
+            sid = sid or h.get("target")
+            p = {"sid": sid, "source": source, "place": place, "when": _now(), "count": h.get("count", 0),
+                 "phase": bool(h.get("target")) and sid != h.get("target")}
+            self.s["pending"] = p
+            self.celebrate = {**p, "target": sid, "kind": "seen", "secs": h.get("secs", 0), "odds": round(odds(h, self.chain())),
+                              "method": METHODS[h["method"]][0]}
+            self.touch(True)
+            return p
+
+    def caught(self, sid) -> dict:
+        """Le journal du jeu dit qu'un Pokémon sauvage vient d'être attrapé. Si c'est le shiny en attente : shiny dex + historique."""
+        with self.lock:
+            p = self.s.get("pending")
+            if not p or (p.get("sid") and sid and p["sid"] != sid):
+                return None
+            self.s["pending"] = None
+            entry = self.shiny_found(sid or p.get("sid"), source=p.get("source", "bot"), place=p.get("place", ""))
+            self.celebrate = {**entry, "kind": "caught"}
+            return entry
+
+    def pending_lost(self) -> dict:
+        """Le shiny en attente n'a pas été attrapé (nouveau combat sans capture) : noté « raté » dans l'historique, pas dans le dex."""
+        with self.lock:
+            p = self.s.get("pending")
+            if not p:
+                return None
+            self.s["pending"] = None
+            h = self.s["hunt"]
+            self.s["history"].insert(0, {"target": p.get("sid"), "count": p.get("count"), "method": METHODS[h["method"]][0],
+                                         "when": _now(), "phase": p.get("phase"), "source": p.get("source"), "lost": True})
+            self.touch(True)
+            return p
+
     def shiny_found(self, sid, source: str = "bot", place: str = "") -> dict:
         """Un shiny vient d'être trouvé. Cible de la chasse -> la chasse est terminée (historique) et repart à 0 (en pause) sur la
         même cible et les mêmes réglages. Autre espèce -> « phase » : notée, la chasse continue. L'espèce entre dans le shiny dex."""
@@ -368,11 +416,34 @@ class Store:
             self.s["world"]["shinies"] += 1
             if phase:
                 h["phases"].append({"target": sid, "count": h["count"], "when": now})
-            elif sid:
+            elif sid:                                    # même cible, compteur à 0 : la chasse continue (le compteur reste à l'écran)
                 self.s["hunt"] = new_hunt(h.get("target"), h["method"], battles=h["battles"], charms=h["charms"], lure=h["lure"],
-                                          target_only=h["target_only"], status="paused")
+                                          target_only=h["target_only"], status="running" if h.get("status") == "running" else "paused")
+            self.celebrate = entry                       # l'écran « Shiny trouvé ! » (pas enregistré : un seul affichage)
             self.touch(True)
             return entry
+
+    def import_save(self, found) -> list:
+        """Shinies lus dans la sauvegarde du jeu ([(pid, espèce)]) : chaque Pokémon n'est ajouté qu'une fois. Retourne les espèces
+        nouvellement ajoutées au shiny dex."""
+        new = []
+        with self.lock:
+            seen = set(self.s.setdefault("save_pids", []))
+            for pid, sid in found:
+                if pid in seen:
+                    continue
+                seen.add(pid)
+                if sid not in self.s["dex"] and sid not in new:
+                    new.append(sid)
+                if sid in self.s["dex"] and "jeu" in self.s["dex"][sid].get("sources", []):
+                    continue
+                if sid not in self.s["dex"]:
+                    self.add_dex(sid, source="jeu")
+                else:
+                    self.s["dex"][sid].setdefault("sources", []).append("jeu")
+            self.s["save_pids"] = sorted(seen)
+            self.touch(True)
+        return new
 
     def add_dex(self, sid, source="manuel", when=None, count=None) -> None:
         if not sid:

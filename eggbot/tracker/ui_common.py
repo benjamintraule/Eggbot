@@ -77,7 +77,7 @@ class Images:
             try:
                 im = Image.open(p).convert("RGBA")
                 k = min(size / im.width, size / im.height)
-                if k < 1 or size >= 64:
+                if k < 1 or size >= 64 or k >= 1.4:       # petits sprites agrandis aussi (boîtes, bandeau...) : plus de « miniatures »
                     im = im.resize((max(1, round(im.width * k)), max(1, round(im.height * k))),
                                    Image.NEAREST if k >= 1 else Image.LANCZOS)
                 if silhouette:
@@ -152,8 +152,46 @@ def section(master, text, bg=None):
     return tk.Label(master, text=text, bg=bg or master.cget("bg"), fg=T["faint"], font=(FONT_B, 8), anchor="w")
 
 
+def fit(label, pad=4, wrap=True):
+    """Le texte ne réclame plus de largeur : il se replie (ou se coupe) à la place, les boutons voisins gardent toujours la leur."""
+    label.configure(width=1)
+    if wrap:
+        label.configure(justify="left")
+        label.bind("<Configure>", lambda e: label.configure(wraplength=max(40, e.width - pad)), add="+")
+    return label
+
+
 def card(master, **kw):
     return tk.Frame(master, bg=T["panel"], highlightbackground=T["line"], highlightthickness=1, **kw)
+
+
+_wheel = {"on": False}
+
+
+def _on_wheel(e):
+    """Molette n'importe où dans le tracker : fait défiler la zone défilante qui est sous la souris (sans avoir à ressortir et
+    revenir dessus). Remonte de la case survolée jusqu'à un canvas marqué _wheel_target."""
+    w = e.widget
+    try:
+        while w is not None and not isinstance(w, str):
+            if getattr(w, "_wheel_target", False):
+                first, last = w.yview()
+                if first <= 0.0 and last >= 1.0:          # tout est visible : rien à faire défiler
+                    return None
+                w.yview_scroll(-1 if e.delta > 0 else 1, "units")
+                return "break"
+            if getattr(w, "_wheel_own", False):          # la carte : la molette y zoome
+                return None
+            w = w.master
+    except Exception:
+        return None
+    return None
+
+
+def install_wheel(widget):
+    if not _wheel["on"]:
+        _wheel["on"] = True
+        widget.bind_all("<MouseWheel>", _on_wheel, add="+")
 
 
 class Scroll(tk.Frame):
@@ -162,20 +200,14 @@ class Scroll(tk.Frame):
     def __init__(self, master, bg=None, **kw):
         bg = bg or T["panel"]
         super().__init__(master, bg=bg, **kw)
-        self.cv = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
+        self.cv = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0, yscrollincrement=24)
+        self.cv._wheel_target = True
         self.inner = tk.Frame(self.cv, bg=bg)
         self.win = self.cv.create_window(0, 0, anchor="nw", window=self.inner)
         self.cv.pack(fill="both", expand=True)
-        self.inner.bind("<Configure>", lambda e: self.cv.configure(scrollregion=self.cv.bbox("all")))
+        self.inner.bind("<Configure>", lambda e: self.cv.configure(scrollregion=(0, 0, e.width, e.height)))
         self.cv.bind("<Configure>", lambda e: self.cv.itemconfigure(self.win, width=e.width))
-        self.bind("<Enter>", lambda e: self._wheel(True))
-        self.bind("<Leave>", lambda e: self._wheel(False))
-
-    def _wheel(self, on):
-        if on:
-            self.cv.bind_all("<MouseWheel>", lambda e: self.cv.yview_scroll(-1 if e.delta > 0 else 1, "units"))
-        else:
-            self.cv.unbind_all("<MouseWheel>")
+        install_wheel(self)
 
     def clear(self):
         for c in self.inner.winfo_children():

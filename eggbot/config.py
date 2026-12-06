@@ -165,6 +165,9 @@ EGG_ARM_ON_NORMAL = True    # True = après un oeuf pris, plus d'allers-retours 
                             # dès qu'il a revu le monsieur « à sa place normale » (sprite rafraîchi) puis « de côté » (nouvel oeuf).
                             # False = ancien comportement (EGG_REFRESH_TRIPS allers-retours sans surveiller).
 EGG_ARM_FALLBACK_TRIPS = 2  # sécurité : si le monsieur n'est jamais revu « normal » (il a déjà un nouvel oeuf), la détection est armée
+DAYCARE_FROM_LOG = True     # Breed express / shiny : le journal du jeu dit quand le monsieur a VRAIMENT un oeuf (« an Egg is waiting at the
+                            # Day-Care ») : plus de demi-tour sur une fausse alerte, et réaction dès la 1re image. False = image seule (avant)
+DAYCARE_LOG_MAX_WAIT = 240  # secondes sans annonce d'oeuf du journal avant de revenir à la détection à l'image seule (sécurité)
                             # d'office après ce nombre d'allers-retours. 1 = plus réactif (risque de fausse alerte si le sprite
                             # est encore périmé) ; 2 = comme l'ancien comportement dans le pire des cas.
 EGG_REFRESH_TRIPS = 2       # après un oeuf pris : nombre d'allers-retours à faire AVANT de re-regarder le monsieur.

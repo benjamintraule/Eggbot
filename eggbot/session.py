@@ -17,6 +17,21 @@ from .vision import (_man_roi, aside_enabled, egg_waiting, load_targets, man_sco
 from .vision import LAST_LOC, locate_man_aside, man_quick_error
 from . import hudshiny, ivcheck, legend, party, targets
 from . import movement as _movement
+from . import daycare as _daycare
+
+
+def _taken_after(f):
+    """Après chaque œuf pris chez le monsieur : le journal du jeu repart de « pas d'œuf » jusqu'à la prochaine annonce."""
+    def g(*a, **k):
+        r = f(*a, **k)
+        if r is None or r:
+            _daycare.taken()
+        return r
+    return g
+
+
+fetch_egg = _taken_after(fetch_egg)
+fetch_egg_or_stop = _taken_after(fetch_egg_or_stop)
 from .winio import check_stop, grab_window, hold
 
 # Détection d'un blocage (arbre, mur) pendant une montée : l'écran ne défile plus alors que la flèche est tenue (réglages dans config.py).
@@ -363,6 +378,8 @@ def _egg_watcher(stop_evt: threading.Event, roi) -> None:
     hits = 0
     try:
         while not stop_evt.is_set():
+            if _need_normal and _daycare.state() is True:
+                _need_normal = False                  # le jeu annonce un NOUVEL œuf : inutile d'attendre le rafraîchissement du sprite
             if _need_normal:
                 # Juste après un oeuf pris, le sprite reste « de côté » un moment : on attend de le voir revenir à sa place
                 # normale (le jeu l'a rafraîchi). À partir de là, un « de côté » est un VRAI nouvel oeuf, même dès le 1er aller.
@@ -372,10 +389,15 @@ def _egg_watcher(stop_evt: threading.Event, roi) -> None:
                     hits = 0
                 time.sleep(0.005)
                 continue
+            dc = _daycare.state()                 # journal du jeu : False = pas d'œuf (fausse alerte), True = un œuf attend
+            if dc is False:
+                hits = 0
+                time.sleep(0.02)
+                continue
             s_normal, s_aside = man_state_scores(roi, aside_min=EGG_RIDE_STATE_MIN)
             if s_aside >= EGG_RIDE_STATE_MIN and s_aside > s_normal + EGG_STATE_MARGIN:
                 hits += 1
-                if hits >= EGG_RIDE_HITS:
+                if hits >= (1 if dc is True else EGG_RIDE_HITS):
                     _egg_seen.set()
                     _ride_abort.set()
                     return
@@ -426,6 +448,12 @@ def _ride_watcher(stop_evt: threading.Event, roi) -> None:
             if roi is None:
                 continue
             gray = full[roi[1]:roi[1] + roi[3], roi[0]:roi[0] + roi[2]]
+            dc = _daycare.state()                     # journal du jeu : False = pas d'œuf (fausse alerte), True = un œuf attend
+            if dc is False:
+                egg_hits = 0
+                continue
+            if dc is True and _need_normal:
+                _need_normal = False                  # nouvel œuf annoncé : inutile d'attendre le rafraîchissement du sprite
             if _need_normal:
                 s_normal, s_aside = man_scores_gray(gray, scale=EGG_RIDE_SCALE)
                 if s_normal >= EGG_RIDE_STATE_MIN and s_normal > s_aside + EGG_STATE_MARGIN:
@@ -435,7 +463,7 @@ def _ride_watcher(stop_evt: threading.Event, roi) -> None:
             s_normal, s_aside = man_scores_gray(gray, aside_min=EGG_RIDE_STATE_MIN, scale=EGG_RIDE_SCALE)
             aside_ok = s_aside >= EGG_RIDE_STATE_MIN and s_aside > s_normal + EGG_STATE_MARGIN
             egg_hits = egg_hits + 1 if aside_ok else 0
-            if aside_ok and egg_hits >= (1 if s_aside >= EGG_RIDE_STRONG_MIN else EGG_RIDE_HITS):
+            if aside_ok and egg_hits >= (1 if (s_aside >= EGG_RIDE_STRONG_MIN or dc is True) else EGG_RIDE_HITS):
                 p = LAST_LOC.get("aside")
                 pos = (roi[0] + p[0], roi[1] + p[1]) if p else None
                 _egg_seen_pos = pos
@@ -573,6 +601,9 @@ def _take_egg_now() -> str:
 def _confirm_and_take_egg() -> str:
     """Un oeuf a été repéré en roulant : retour au point de départ, confirmation, puis prise de l'oeuf.
     Retourne "taken", "failed" (échec en route) ou "none" (fausse alerte : le monsieur n'a pas d'oeuf)."""
+    if _daycare.state() is False:
+        print("Le journal du jeu ne signale pas d'oeuf : fausse alerte, je continue.")
+        return "none"
     print("Le monsieur a l'air d'avoir un oeuf : je reviens au point de départ...")
     time.sleep(RIDE_SETTLE_SECONDS)
     realign_to_start()
@@ -974,6 +1005,7 @@ def express_mode(shiny_only: bool = False) -> None:
         _express_loop(shiny_only, count, start_eggs, start_hatched)
     finally:
         _express_active = False
+        _daycare.stop()
 
 
 def _express_limit():
@@ -1039,6 +1071,7 @@ def _express_loop(shiny_only: bool, count: int, start_eggs: int, start_hatched: 
         eggs_in_party, hatched_in_party = start_eggs, start_hatched
         _lot_hatched = 0
         try:
+            _daycare.start()                         # après un reset : on ne sait pas si un œuf attend -> image seule jusqu'à l'annonce
             if FETCH_EGG_AT_START and _can_take_more():
                 print("Je commence par aller chercher un oeuf...")
                 fetch_egg_or_stop()

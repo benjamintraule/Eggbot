@@ -7,7 +7,7 @@ import tkinter as tk
 from . import data
 from . import progress as P
 from . import raregrass
-from .ui_common import (FONT, FONT_B, GOLD, Button, Link, Scroll, T, card, fmt_date, fmt_day, fmt_n, fmt_t, section, type_badge)
+from .ui_common import (FONT, FONT_B, GOLD, Button, Link, Scroll, T, card, fit, fmt_date, fmt_day, fmt_n, fmt_t, section, type_badge)
 
 
 class HuntPage:
@@ -16,25 +16,14 @@ class HuntPage:
         self.frame = f = tk.Frame(win.body, bg=T["bg"])
         self.draft = dict(self.st.setup())
         self.day = raregrass.paris_today()
-        self.side_tab = "rare"
-        # ---- colonne de droite (d'abord : elle garde sa largeur)
-        right = tk.Frame(f, bg=T["bg"], width=440)
-        right.pack(side="right", fill="y")
-        right.pack_propagate(False)
-        tabs = tk.Frame(right, bg=T["bg"])
-        tabs.pack(fill="x", pady=(0, 6))
-        self.side_btns = {}
-        for k, lab in (("rare", "Herbes rares"), ("paused", "En pause"), ("hist", "Historique")):
-            b = Button(tabs, lab, small=True, command=lambda k=k: self._side(k))
-            b.pack(side="left", padx=(0, 4))
-            self.side_btns[k] = b
-        self.side_head = tk.Frame(right, bg=T["bg"])
-        self.side_head.pack(fill="x")
-        self.side = Scroll(right, bg=T["panel"])
-        self.side.pack(fill="both", expand=True)
+        # ---- bandeau qui défile : herbes rares du jour (◀ ▶ pour un autre jour)
+        from .ticker import Ticker
+        self.band = Ticker(f, win, on_pick=lambda sid: self.prepare(sid, "rare"), on_day=self._day)
+        self.band.pack(fill="x", pady=(0, 10))
+        self.hist_open = False
         # ---- colonne de gauche : nouvelle chasse
         left = Scroll(f, bg=T["bg"])
-        left.pack(side="left", fill="both", expand=True, padx=(0, 12))
+        left.pack(fill="both", expand=True)
         self.left = left.inner
         self._build_left()
 
@@ -42,12 +31,20 @@ class HuntPage:
     def _build_left(self):
         L = self.left
         self.cur = card(L)                                   # chasse en cours / en pause (si elle existe)
+
+        def head(c, text, right=None):
+            r = tk.Frame(c, bg=T["panel"])
+            r.pack(fill="x", padx=16, pady=(12, 6))
+            tk.Label(r, text=text, bg=T["panel"], fg=T["dim"], font=(FONT_B, 9)).pack(side="left")
+            if right:
+                right(r)
+            return r
+        # ---- 1. cible
         c = card(L)
         c.pack(fill="x", pady=(0, 10))
-        tk.Label(c, text="NOUVELLE CHASSE", bg=T["panel"], fg=T["acc1"], font=(FONT_B, 12), anchor="w").pack(fill="x", padx=16, pady=(12, 4))
-        # cible
+        head(c, "1 · QUEL POKÉMON ?")
         top = tk.Frame(c, bg=T["panel"])
-        top.pack(fill="x", padx=16, pady=(4, 0))
+        top.pack(fill="x", padx=16)
         self.spr_n = tk.Label(top, bg=T["panel"])
         self.spr_n.pack(side="left")
         tk.Label(top, text="›", bg=T["panel"], fg=T["faint"], font=(FONT, 16)).pack(side="left", padx=2)
@@ -56,19 +53,18 @@ class HuntPage:
         self.spr_s.bind("<Button-1>", lambda e: self.draft.get("target") and self.w.goto_dex(self.draft["target"]))
         info = tk.Frame(top, bg=T["panel"])
         info.pack(side="left", fill="x", expand=True, padx=14)
-        self.t_name = tk.Label(info, text="", bg=T["panel"], fg=T["text"], font=(FONT_B, 20), anchor="w", cursor="hand2")
+        self.t_name = fit(tk.Label(info, text="", bg=T["panel"], fg=T["text"], font=(FONT_B, 18), anchor="w", cursor="hand2"), wrap=False)
         self.t_name.pack(fill="x")
         self.t_name.bind("<Button-1>", lambda e: self.draft.get("target") and self.w.goto_dex(self.draft["target"]))
         self.t_types = tk.Frame(info, bg=T["panel"])
         self.t_types.pack(fill="x", pady=(2, 4))
-        self.t_where = tk.Label(info, text="", bg=T["panel"], fg=T["dim"], font=(FONT, 9), anchor="w", justify="left")
+        self.t_where = fit(tk.Label(info, text="", bg=T["panel"], fg=T["dim"], font=(FONT, 9), anchor="w"))
         self.t_where.pack(fill="x")
         self.rare_banner = tk.Frame(c, bg=T["panel"])
         self.rare_banner.pack(fill="x", padx=16, pady=(6, 0))
-        # recherche
         srow = tk.Frame(c, bg=T["panel"])
         srow.pack(fill="x", padx=16, pady=(10, 0))
-        self.q = tk.StringVar()
+        self.q = tk.StringVar(master=self.w.top)
         e = tk.Entry(srow, textvariable=self.q, bg=T["row"], fg=T["text"], insertbackground=T["text"], relief="flat", font=(FONT, 11),
                      highlightthickness=1, highlightbackground=T["line"], highlightcolor=T["acc1"])
         e.pack(fill="x", ipady=5)
@@ -76,34 +72,41 @@ class HuntPage:
         self.q.trace_add("write", lambda *_: self._suggest())
         self.sugg = tk.Frame(c, bg=T["panel"])
         self.sugg.pack(fill="x", padx=16, pady=(4, 0))
-        tk.Label(c, text="Cherche un Pokémon par son nom (français ou anglais) pour changer de cible.", bg=T["panel"], fg=T["faint"],
-                 font=(FONT, 8), anchor="w").pack(fill="x", padx=16, pady=(2, 10))
-        # méthode
+        fit(tk.Label(c, text="Tape un nom (français ou anglais) pour changer de cible.", bg=T["panel"], fg=T["faint"],
+                     font=(FONT, 8), anchor="w")).pack(fill="x", padx=16, pady=(2, 12))
+        # ---- 2. méthode : une puce par méthode avec ses chances, réglages repliés
         c2 = card(L)
         c2.pack(fill="x", pady=(0, 10))
-        tk.Label(c2, text="COMMENT TU CHASSES", bg=T["panel"], fg=T["acc1"], font=(FONT_B, 12), anchor="w").pack(fill="x", padx=16, pady=(12, 6))
+        head(c2, "2 · COMMENT ?")
         grid = tk.Frame(c2, bg=T["panel"])
         grid.pack(fill="x", padx=16)
         self.mcards = {}
         for i, key in enumerate(P.METHOD_ORDER):
             name, sub, fam, base = P.METHODS[key]
-            fr = tk.Frame(grid, bg=T["row"], cursor="hand2", highlightthickness=2, highlightbackground=T["row"])
-            fr.grid(row=i // 4, column=i % 4, sticky="nsew", padx=3, pady=3)
-            grid.columnconfigure(i % 4, weight=1)
-            a = tk.Label(fr, text=name, bg=T["row"], fg=T["text"], font=(FONT_B, 10), anchor="w")
-            a.pack(fill="x", padx=8, pady=(6, 0))
-            b = tk.Label(fr, text=sub, bg=T["row"], fg=T["dim"], font=(FONT, 8), anchor="w")
-            b.pack(fill="x", padx=8)
+            fr = tk.Frame(grid, bg=T["row"], cursor="hand2", highlightthickness=1, highlightbackground=T["row"])
+            fr.grid(row=i // 4, column=i % 4, sticky="nsew", padx=2, pady=2)
+            grid.columnconfigure(i % 4, weight=1, uniform="m")
+            a = fit(tk.Label(fr, text=name, bg=T["row"], fg=T["text"], font=(FONT_B, 10), anchor="w"), wrap=False)
+            a.pack(side="left", fill="x", expand=True, padx=(8, 4), pady=7)
+            b = tk.Label(fr, text=sub, bg=T["row"])                 # (sous-titre gardé pour la bulle, pas affiché)
             o = tk.Label(fr, text="", bg=T["track"], fg=T["text"], font=(FONT_B, 8), padx=5)
-            o.pack(anchor="w", padx=8, pady=(4, 7))
-            for w in (fr, a, b, o):
+            o.pack(side="right", padx=(0, 6))
+            for w in (fr, a, o):
                 w.bind("<Button-1>", lambda e, k=key: self._set(method=k))
             self.mcards[key] = (fr, a, b, o)
-        self.m_note = tk.Label(c2, text="", bg=T["panel"], fg=T["dim"], font=(FONT, 9), anchor="w", justify="left", wraplength=640)
-        self.m_note.pack(fill="x", padx=16, pady=(6, 4))
-        # réglages
+        self._mcols = 4
+        grid.bind("<Configure>", lambda e, g=grid: self._reflow(g, e.width))
+        self.m_note = tk.Label(c2, text="", bg=T["panel"], fg=T["dim"], font=(FONT, 9), anchor="w", justify="left")
+        fit(self.m_note)
+        self.m_note.pack(fill="x", padx=16, pady=(6, 2))
+        srow = tk.Frame(c2, bg=T["panel"])
+        srow.pack(fill="x", padx=16, pady=(4, 10))
+        self.b_opts = Button(srow, "Réglages ▾", small=True, command=self._toggle_opts)
+        self.b_opts.pack(side="right")
+        self.summ = fit(tk.Label(srow, text="", bg=T["panel"], fg=T["text"], font=(FONT, 9), anchor="w"), wrap=False)
+        self.summ.pack(side="left", fill="x", expand=True)
+        self.opts_open = False
         self.opts = tk.Frame(c2, bg=T["panel"])
-        self.opts.pack(fill="x", padx=16, pady=(4, 6))
         self.row_battles = self._opt_row("Combats", "Doubles : 2 Pokémon par combat, le compteur avance de 2 en 2.")
         self.b_bat = {}
         for k in ("double", "single", "unsure"):
@@ -121,24 +124,115 @@ class HuntPage:
         self.row_tonly = self._opt_row("Chances seulement sur la cible", "Seules les rencontres de ta cible comptent pour les chances.")
         self.b_tonly = Button(self.row_tonly, "", small=True, command=lambda: self._set(target_only=not self.draft.get("target_only")))
         self.b_tonly.pack(side="right")
-        # résumé des chances + lancer
+        # ---- chances + lancer
         c3 = card(L)
         c3.pack(fill="x", pady=(0, 10))
-        self.odds_big = tk.Label(c3, text="", bg=T["panel"], fg=T["text"], font=(FONT_B, 24), anchor="w")
-        self.odds_big.pack(fill="x", padx=16, pady=(12, 0))
-        self.odds_sub = tk.Label(c3, text="", bg=T["panel"], fg=T["dim"], font=(FONT, 9), anchor="w", justify="left")
-        self.odds_sub.pack(fill="x", padx=16)
-        self.marks = tk.Label(c3, text="", bg=T["panel"], fg=T["text"], font=(FONT, 9), anchor="w", justify="left")
-        self.marks.pack(fill="x", padx=16, pady=(6, 0))
-        Button(c3, "▶  Lancer la chasse", accent=True, big=True, command=self._launch).pack(anchor="w", padx=16, pady=(10, 14))
+        r3 = tk.Frame(c3, bg=T["panel"])
+        r3.pack(fill="x", padx=16, pady=12)
+        b_go = Button(r3, "▶  Lancer la chasse", accent=True, big=True, command=self._launch)
+        oc = tk.Frame(r3, bg=T["panel"])
+        self._go_mode = None
+
+        def place_go(width):                               # bouton à droite si la place le permet, sinon dessous (jamais coupé)
+            mode = "side" if width >= 460 else "below"
+            if mode == self._go_mode:
+                return
+            self._go_mode = mode
+            b_go.pack_forget()
+            oc.pack_forget()
+            if mode == "side":
+                b_go.pack(side="right")
+                oc.pack(side="left", fill="x", expand=True)
+            else:
+                oc.pack(fill="x")
+                b_go.pack(anchor="w", pady=(8, 0))
+        r3.bind("<Configure>", lambda e: place_go(e.width), add="+")
+        place_go(800)
+        self.odds_big = tk.Label(oc, text="", bg=T["panel"], fg=T["text"], font=(FONT_B, 20), anchor="w")
+        self.odds_big.pack(fill="x")
+        self.odds_sub = fit(tk.Label(oc, text="", bg=T["panel"], fg=T["dim"], font=(FONT, 9), anchor="w"), wrap=False)
+        self.odds_sub.pack(fill="x")
+        self.marks = fit(tk.Label(oc, text="", bg=T["panel"], fg=T["dim"], font=(FONT, 9), anchor="w"))
+        self.marks.pack(fill="x")
+        # ---- derniers shinys
+        c4 = card(L)
+        c4.pack(fill="x", pady=(0, 10))
+        head(c4, "DERNIERS SHINYS", lambda r: self._hist_link(r))
+        self.recent = tk.Frame(c4, bg=T["panel"])
+        self.recent.pack(fill="x", padx=12, pady=(0, 10))
+        # ---- chasses en pause (seulement s'il y en a)
+        self.pcard = card(L)
+        head(self.pcard, "CHASSES EN PAUSE")
+        self.pbox = tk.Frame(self.pcard, bg=T["panel"])
+        self.pbox.pack(fill="x", padx=10, pady=(0, 10))
+        self._recent_cols = 3
+        self.recent.bind("<Configure>", lambda e: (3 if e.width >= 480 else 2) != self._recent_cols and self._recent(), add="+")
+
+    def _hist_link(self, r):
+        self.hist_lnk = Link(r, "Tout l'historique ›", self._toggle_hist, fg=T["acc1"], font=(FONT_B, 9), bg=T["panel"])
+        self.hist_lnk.pack(side="right")
+
+    def _toggle_hist(self):
+        self.hist_open = not self.hist_open
+        self.hist_lnk.configure(text="Réduire ‹" if self.hist_open else "Tout l'historique ›")
+        self._recent()
+
+    def _toggle_opts(self):
+        self.opts_open = not self.opts_open
+        if self.opts_open:
+            self.opts.pack(fill="x", padx=16, pady=(0, 10))
+        else:
+            self.opts.pack_forget()
+        self.b_opts.configure(text="Réglages ▴" if self.opts_open else "Réglages ▾")
+
+    def _recent(self):
+        for c in self.recent.winfo_children():
+            c.destroy()
+        rows = self.st.history()[:(60 if self.hist_open else 6)]
+        if not rows:
+            tk.Label(self.recent, text="Pas encore de shiny trouvé avec le tracker.", bg=T["panel"], fg=T["faint"], font=(FONT, 9)).pack(
+                anchor="w", padx=4)
+            return
+        cols = 3 if self.recent.winfo_width() >= 480 or self.recent.winfo_width() <= 1 else 2
+        self._recent_cols = cols
+        for i, r in enumerate(rows):
+            cell = tk.Frame(self.recent, bg=T["row"], cursor="hand2")
+            cell.grid(row=i // cols, column=i % cols, sticky="nsew", padx=3, pady=3)
+            self.recent.columnconfigure(i % cols, weight=1, uniform="r")
+            sid = r.get("target")
+            img = self.w.img.get(sid, 40)
+            a = tk.Label(cell, image=img or "", text="" if img else "?", bg=T["row"], width=44)
+            a.image = img
+            a.pack(side="left", padx=(4, 2), pady=4)
+            col = tk.Frame(cell, bg=T["row"])
+            col.pack(side="left", fill="x", expand=True)
+            nm = data.name(sid) + ("  (raté)" if r.get("lost") else ("  (phase)" if r.get("phase") else ""))
+            fg = T["red"] if r.get("lost") else (GOLD if not r.get("phase") else T["text"])
+            fit(tk.Label(col, text=nm, bg=T["row"], fg=fg, font=(FONT_B, 9), anchor="w"),
+                wrap=False).pack(fill="x")
+            sub = (f"{fmt_n(r.get('count'))} rencontres" if r.get("count") else (r.get("method") or "")) + f" · {fmt_date(r.get('when'))}"
+            fit(tk.Label(col, text=sub, bg=T["row"], fg=T["dim"], font=(FONT, 8), anchor="w"), wrap=False).pack(fill="x")
+            for w in (cell, a, col):
+                w.bind("<Button-1>", lambda e, s=sid: s and self.w.goto_dex(s))
+
+    def _reflow(self, grid, width):
+        """Cartes des méthodes : 4 par ligne si la place le permet, sinon 3 ou 2 (rien n'est coupé sur un petit écran)."""
+        cols = max(2, min(4, width // 150))
+        if cols == self._mcols:
+            return
+        self._mcols = cols
+        for c in range(4):
+            grid.columnconfigure(c, weight=1 if c < cols else 0, uniform="m" if c < cols else "")
+        for i, key in enumerate(P.METHOD_ORDER):
+            self.mcards[key][0].grid_configure(row=i // cols, column=i % cols)
 
     def _opt_row(self, title, help_):
         r = tk.Frame(self.opts, bg=T["panel"])
         r.pack(fill="x", pady=3)
         col = tk.Frame(r, bg=T["panel"])
         col.pack(side="left", fill="x", expand=True)
-        tk.Label(col, text=title, bg=T["panel"], fg=T["text"], font=(FONT_B, 10), anchor="w").pack(fill="x")
-        tk.Label(col, text=help_, bg=T["panel"], fg=T["faint"], font=(FONT, 8), anchor="w").pack(fill="x")
+        fit(tk.Label(col, text=title, bg=T["panel"], fg=T["text"], font=(FONT_B, 10), anchor="w")).pack(fill="x")
+        fit(tk.Label(col, text=help_, bg=T["panel"], fg=T["faint"], font=(FONT, 8), anchor="w")).pack(fill="x")
         return r
 
     # ------------------------------------------------------------------ réglages
@@ -214,22 +308,21 @@ class HuntPage:
         for key, (fr, a, b, o) in self.mcards.items():
             on = key == h["method"]
             bg = T["row_hi"] if on else T["row"]
-            fr.configure(bg=bg, highlightbackground=T["acc2"] if on else T["row"])
+            fr.configure(bg=bg, highlightbackground=T["acc1"] if on else T["row"])
             for w in (a, b):
                 w.configure(bg=bg)
+            a.configure(fg=T["acc1"] if on else T["text"])
             hh = {**h, "method": key}
-            o.configure(text=("jusqu'à 1/200" if key == "radar" else f"1/{fmt_n(round(P.odds(hh)))}"),
-                        bg=T["acc2"] if on else T["track"])
+            o.configure(text=("→ 1/200" if key == "radar" else f"1/{fmt_n(round(P.odds(hh)))}"),
+                        bg=T["acc1"] if on else T["track"], fg=T["on_acc"] if on else T["text"])
         egg = P.is_egg(h)
-        notes = {"rare": "1 sur 2 048 par Pokémon : double chance sur les herbes rares (notes de patch, confirmé par le journal du jeu).",
-                 "sweet": "1 sur 4 096 : taux moderne de Platinum Together. Seules les herbes rares ont la double chance.",
-                 "full": "1 sur 4 096 : taux moderne de Platinum Together.",
-                 "sr": "1 sur 4 096 par reset (le taux de base).",
-                 "radar": "Courbe de la 4e génération : 1 sur 4 096 jusqu'à une chaîne de 20, environ 1 sur 200 dès 40. "
-                          "La chance exacte est lue dans le journal du jeu à chaque combat.",
-                 "masuda": "Œufs : 1 sur 8 192 de base, parent d'une autre langue : 1 sur 1 365 ; avec le Charme 1 sur 1 024 ; "
-                           "avec aussi un Shiny Lure 1 sur 819 (le maximum). Les œufs éclos par le bot comptent tout seuls.",
-                 "eggs": "Œufs sans Masuda : 1 sur 8 192 de base. Les œufs éclos par le bot comptent tout seuls."}
+        notes = {"rare": "Doux Parfum sur herbe rare : double chance (confirmé par le journal du jeu).",
+                 "sweet": "Doux Parfum sur herbe normale : taux de base de Platinum Together.",
+                 "full": "Rencontres en marchant : taux de base de Platinum Together.",
+                 "sr": "Starters, légendaires, cadeaux : taux de base par reset.",
+                 "radar": "1/4 096 jusqu'à une chaîne de 20, environ 1/200 dès 40 (chance lue dans le journal à chaque combat).",
+                 "masuda": "Parent d'une autre langue : 1/1 365, 1/1 024 avec le Charme. Les œufs éclos par le bot comptent seuls.",
+                 "eggs": "Sans Masuda : 1/8 192. Les œufs éclos par le bot comptent seuls."}
         self.m_note.configure(text=notes[h["method"]])
         for k, b in self.b_bat.items():
             b.set_active(k == (d.get("battles") or "single"))
@@ -244,21 +337,25 @@ class HuntPage:
         self.b_lure.set_active(bool(d.get("lure")))
         self.b_tonly.configure(text="Oui" if d.get("target_only", True) else "Non")
         self.b_tonly.set_active(bool(d.get("target_only", True)))
+        bits = [] if egg else [f"Combats : {P.BATTLES[d.get('battles') or 'single']}"]
+        bits += [f"Charmes : {int(d.get('charms') or 0)}", "Lure : allumé" if d.get("lure") else "Lure : éteint"]
+        self.summ.configure(text="   ·   ".join(bits))
         o = P.odds(h)
         self.odds_big.configure(text=f"1 sur {fmt_n(round(o))}")
         sub = "par œuf" if egg else "par Pokémon"
         if h.get("battles") == "double" and not egg:
             sub += f"  ·  1 sur {fmt_n(round(P.per_battle(h)))} par combat double"
-        sub += f"  ·  {P.rolls(h)} tirage{'s' if P.rolls(h) > 1 else ''} sur 8 192"
         self.odds_sub.configure(text=sub)
         unit = "œufs" if egg else ("rencontres de la cible" if (sid and d.get("target_only", True)) else "rencontres")
         rows = []
-        for pct in (50, 90, 99):
+        for pct in (50, 90):
             n = math.ceil(math.log(1 - pct / 100) / math.log(1 - 1 / o))
-            rows.append(f"{pct} % de chance  :  {fmt_n(n)} {unit}")
-        self.marks.configure(text="\n".join(rows))
+            rows.append(f"{pct} % en {fmt_n(n)}")
+        self.marks.configure(text="  ·  ".join(rows) + f" {unit}")
+        self._recent()
         self._current()
-        self._side_refresh()
+        self._band()
+        self._paused_card()
 
     def _banner(self, sid):
         for c in self.rare_banner.winfo_children():
@@ -286,41 +383,38 @@ class HuntPage:
             return
         self.cur.pack(fill="x", pady=(0, 10), before=self.left.winfo_children()[1])
         row = tk.Frame(self.cur, bg=T["panel"])
-        row.pack(fill="x", padx=14, pady=10)
+        row.pack(fill="x", padx=14, pady=(10, 4))
+        running = h.get("status") == "running"
+        # boutons sur leur propre ligne sous le texte : jamais coupés, quelle que soit la largeur du panneau
+        brow = tk.Frame(self.cur, bg=T["panel"])
+        Button(brow, "■ Terminer", small=True, danger=True, command=self.st.end_hunt).pack(side="right", padx=(6, 0))
+        if running:
+            Button(brow, "Afficher le compteur", accent=True, command=self.w.to_compact).pack(side="right")
+        else:
+            Button(brow, "▶ Reprendre", accent=True, command=lambda: (self.st.toggle_run(), self.w.to_compact())).pack(side="right")
         img = self.w.img.get(h.get("target"), 48)
         a = tk.Label(row, image=img or "", bg=T["panel"])
         a.image = img
         a.pack(side="left")
         col = tk.Frame(row, bg=T["panel"])
         col.pack(side="left", fill="x", expand=True, padx=10)
-        running = h.get("status") == "running"
-        tk.Label(col, text=("CHASSE EN COURS" if running else "CHASSE EN PAUSE"), bg=T["panel"], fg=T["green"] if running else T["amber"],
-                 font=(FONT_B, 8), anchor="w").pack(fill="x")
-        tk.Label(col, text=f"{data.name(h.get('target')) if h.get('target') else 'Toutes rencontres'}  ·  {fmt_n(h.get('count'))} rencontres"
+        fit(tk.Label(col, text=("CHASSE EN COURS" if running else "CHASSE EN PAUSE"), bg=T["panel"], fg=T["green"] if running else T["amber"],
+                 font=(FONT_B, 8), anchor="w")).pack(fill="x")
+        fit(tk.Label(col, text=f"{data.name(h.get('target')) if h.get('target') else 'Toutes rencontres'}  ·  {fmt_n(h.get('count'))} rencontres"
                            f"  ·  {P.METHODS[h['method']][0]}" + (f" · {fmt_t(h.get('secs'))}" if h.get("secs") else ""),
-                 bg=T["panel"], fg=T["text"], font=(FONT_B, 11), anchor="w").pack(fill="x")
+                 bg=T["panel"], fg=T["text"], font=(FONT_B, 11), anchor="w")).pack(fill="x")
+        brow.pack(fill="x", padx=14, pady=(2, 6))
         if h.get("st_run"):
             warn = self.st.st_paused_warning()
-            tk.Label(col, text=warn or "Synchronisée avec Shiny Tracker", bg=T["panel"], fg=T["amber"] if warn else T["faint"],
-                     font=(FONT, 8), anchor="w").pack(fill="x")
-        Button(row, "■ Terminer", small=True, danger=True, command=self.st.end_hunt).pack(side="right", padx=(4, 0))
-        if running:
-            Button(row, "Afficher le compteur", accent=True, command=self.w.to_compact).pack(side="right")
+            fit(tk.Label(self.cur, text=warn or "Synchronisée avec Shiny Tracker", bg=T["panel"], fg=T["amber"] if warn else T["faint"],
+                     font=(FONT, 9), anchor="w"), pad=28).pack(fill="x", padx=14, pady=(0, 10))
         else:
-            Button(row, "▶ Reprendre", accent=True, command=lambda: (self.st.toggle_run(), self.w.to_compact())).pack(side="right")
+            tk.Frame(self.cur, bg=T["panel"], height=6).pack()
 
-    # ================================================================== colonne de droite
-    def _side(self, k):
-        self.side_tab = k
-        self._side_refresh()
-
-    def _side_refresh(self):
-        for k, b in self.side_btns.items():
-            b.set_active(k == self.side_tab)
-        for c in self.side_head.winfo_children():
-            c.destroy()
-        self.side.clear()
-        {"rare": self._rare, "paused": self._paused, "hist": self._hist}[self.side_tab]()
+    # ================================================================== bandeau + chasses en pause
+    def _band(self):
+        dayd = raregrass.day(self.day)
+        self.band.set(self.day, dayd["species"], raregrass.paris_today(), self.st.dex(), self.draft.get("target"))
 
     def _day(self, delta=None):
         self.day = raregrass.paris_today() if delta is None else self.day + datetime.timedelta(days=delta)
@@ -330,75 +424,25 @@ class HuntPage:
         except Exception:
             pass
 
-    def _rare(self):
-        h = tk.Frame(self.side_head, bg=T["bg"])
-        h.pack(fill="x", pady=(0, 6))
-        Button(h, "◀", small=True, command=lambda: self._day(-1)).pack(side="left")
-        today = raregrass.paris_today()
-        lab = fmt_day(self.day) + ("  (aujourd'hui)" if self.day == today else ("  (demain)" if self.day == today + datetime.timedelta(1) else ""))
-        tk.Label(h, text=lab, bg=T["bg"], fg=T["text"], font=(FONT_B, 11)).pack(side="left", padx=8)
-        Button(h, "▶", small=True, command=lambda: self._day(1)).pack(side="left")
-        if self.day != today:
-            Button(h, "Aujourd'hui", small=True, command=lambda: self._day(None)).pack(side="right")
-        dayd = raregrass.day(self.day)
-        tot = sum(n for _s, n, _p in dayd["species"])
-        tk.Label(self.side_head, text=f"{len(dayd['species'])} Pokémon sur {tot} cases d'herbe rare. Change tous les jours à minuit (heure de Paris).",
-                 bg=T["bg"], fg=T["faint"], font=(FONT, 8), anchor="w", wraplength=420, justify="left").pack(fill="x", pady=(0, 4))
-        dex = self.st.dex()
-        tgt = self.st.hunt.get("target")
-        for sid, n, places in dayd["species"]:
-            row = tk.Frame(self.side.inner, bg=T["row_hi"] if sid == tgt else T["panel"])
-            row.pack(fill="x", padx=4, pady=1)
-            bg = row.cget("bg")
-            img = self.w.img.get(sid, 40, shiny=False)
-            a = tk.Label(row, image=img or "", bg=bg, cursor="hand2")
-            a.image = img
-            a.pack(side="left")
-            a.bind("<Button-1>", lambda e, s=sid: self.w.goto_dex(s))
-            col = tk.Frame(row, bg=bg)
-            col.pack(side="left", fill="x", expand=True)
-            top = tk.Frame(col, bg=bg)
-            top.pack(fill="x")
-            Link(top, data.name(sid), lambda s=sid: self.w.goto_dex(s), bg=bg).pack(side="left")
-            if sid in dex:
-                tk.Label(top, text="★", bg=bg, fg=GOLD, font=(FONT, 9)).pack(side="left", padx=3)
-            where = ", ".join(f"{p} ({k})" for p, k, _i in places[:3]) + ("..." if len(places) > 3 else "")
-            tk.Label(col, text=f"{n} case{'s' if n > 1 else ''} · {where}", bg=bg, fg=T["faint"], font=(FONT, 8), anchor="w",
-                     wraplength=250, justify="left").pack(fill="x")
-            Button(row, "Chasser", small=True, accent=True, command=lambda s=sid: self.prepare(s, "rare")).pack(side="right", padx=3)
-            Button(row, "Carte", small=True, command=lambda i=places[0][2]: self.w.goto_map(rare_place=i)).pack(side="right")
-
-    def _paused(self):
+    def _paused_card(self):
         rows = self.st.paused()
+        for c in self.pbox.winfo_children():
+            c.destroy()
         if not rows:
-            tk.Label(self.side.inner, text="Aucune chasse en pause.", bg=T["panel"], fg=T["faint"], font=(FONT, 9)).pack(anchor="w", padx=10, pady=8)
-        for i, r in enumerate(rows):
-            row = tk.Frame(self.side.inner, bg=T["panel"])
-            row.pack(fill="x", padx=6, pady=2)
+            self.pcard.pack_forget()
+            return
+        self.pcard.pack(fill="x", pady=(0, 10))
+        for i, r in enumerate(rows[:12]):
+            row = tk.Frame(self.pbox, bg=T["row"])
+            row.pack(fill="x", pady=2)
             img = self.w.img.get(r.get("target"), 36)
-            a = tk.Label(row, image=img or "", bg=T["panel"], width=38)
+            a = tk.Label(row, image=img or "", bg=T["row"], width=40)
             a.image = img
-            a.pack(side="left")
-            Button(row, "✕", small=True, danger=True, command=lambda i=i: self.st.delete_paused(i)).pack(side="right", padx=2)
-            Button(row, "Reprendre", small=True, command=lambda i=i: (self.st.resume(i), self.w.to_compact())).pack(side="right", padx=2)
-            col = tk.Frame(row, bg=T["panel"])
+            a.pack(side="left", padx=4)
+            Button(row, "✕", small=True, danger=True, command=lambda i=i: self.st.delete_paused(i)).pack(side="right", padx=4)
+            Button(row, "Reprendre", small=True, accent=True, command=lambda i=i: (self.st.resume(i), self.w.to_compact())).pack(side="right")
+            col = tk.Frame(row, bg=T["row"])
             col.pack(side="left", fill="x", expand=True)
-            tk.Label(col, text=data.name(r.get("target")), bg=T["panel"], fg=T["text"], font=(FONT_B, 10), anchor="w").pack(fill="x")
-            sub = f"{fmt_n(r.get('count'))} renc. · {P.METHODS[P.method_key(r.get('method'))][0]}" + (f" · {r['origin']}" if r.get("origin") else "")
-            tk.Label(col, text=sub, bg=T["panel"], fg=T["faint"], font=(FONT, 8), anchor="w").pack(fill="x")
-
-    def _hist(self):
-        for r in self.st.history()[:80]:
-            row = tk.Frame(self.side.inner, bg=T["panel"])
-            row.pack(fill="x", padx=6, pady=2)
-            img = self.w.img.get(r.get("target"), 36)
-            a = tk.Label(row, image=img or "", bg=T["panel"], width=38, cursor="hand2")
-            a.image = img
-            a.pack(side="left")
-            a.bind("<Button-1>", lambda e, s=r.get("target"): s and self.w.goto_dex(s))
-            col = tk.Frame(row, bg=T["panel"])
-            col.pack(side="left", fill="x", expand=True)
-            txt = data.name(r.get("target")) + ("  (phase)" if r.get("phase") else "")
-            tk.Label(col, text=txt, bg=T["panel"], fg=GOLD if not r.get("phase") else T["text"], font=(FONT_B, 10), anchor="w").pack(fill="x")
-            sub = (f"{fmt_n(r.get('count'))} renc. · " if r.get("count") else "") + f"{r.get('method') or ''} · {fmt_date(r.get('when'))}"
-            tk.Label(col, text=sub, bg=T["panel"], fg=T["faint"], font=(FONT, 8), anchor="w").pack(fill="x")
+            fit(tk.Label(col, text=data.name(r.get("target")), bg=T["row"], fg=T["text"], font=(FONT_B, 10), anchor="w"), wrap=False).pack(fill="x")
+            sub = f"{fmt_n(r.get('count'))} rencontres · {P.METHODS[P.method_key(r.get('method'))][0]}" + (f" · {r['origin']}" if r.get("origin") else "")
+            fit(tk.Label(col, text=sub, bg=T["row"], fg=T["dim"], font=(FONT, 8), anchor="w"), wrap=False).pack(fill="x")

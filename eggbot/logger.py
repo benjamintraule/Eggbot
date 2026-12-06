@@ -93,6 +93,13 @@ _PATTERNS = {
 def notify(kind: str) -> None:
     if not RUNTIME.get("sound", True):
         return
+    if kind == "jackpot":                    # shiny : la musique choisie dans le tracker (Réglages), une seule fois par shiny
+        try:
+            from .tracker import sound
+            sound.play()
+        except Exception:
+            pass
+        return
 
     def play() -> None:
         for freq, ms in _PATTERNS.get(kind, []):

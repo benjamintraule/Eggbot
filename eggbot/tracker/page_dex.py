@@ -7,7 +7,7 @@ import tkinter as tk
 from . import data
 from . import dexinfo as D
 from . import raregrass
-from .ui_common import (FONT, FONT_B, GOLD, METHOD_COLORS, Button, Link, Scroll, T, card, fmt_date, fmt_day, fmt_n, section,
+from .ui_common import (FONT, FONT_B, GOLD, METHOD_COLORS, Button, Link, Scroll, T, card, fit, install_wheel, fmt_date, fmt_day, fmt_n, section,
                         stat_bar, type_badge)
 
 
@@ -24,8 +24,8 @@ class DexPage:
         self.gridf = tk.Frame(f, bg=T["bg"])
         bar = tk.Frame(self.gridf, bg=T["bg"])
         bar.pack(fill="x", pady=(0, 8))
-        self.q = tk.StringVar()
-        e = tk.Entry(bar, textvariable=self.q, bg=T["row"], fg=T["text"], insertbackground=T["text"], relief="flat", width=30,
+        self.q = tk.StringVar(master=win.top)
+        e = tk.Entry(bar, textvariable=self.q, bg=T["row"], fg=T["text"], insertbackground=T["text"], relief="flat", width=16,
                      font=(FONT, 11), highlightthickness=1, highlightbackground=T["line"], highlightcolor=T["acc1"])
         e.pack(side="left", ipady=4, padx=(0, 10))
         win.typing(e)
@@ -44,8 +44,8 @@ class DexPage:
         self.cv.bind("<Configure>", lambda e: self._layout())
         self.cv.bind("<Button-1>", self._click)
         self.cv.bind("<Motion>", self._hover)
-        self.cv.bind("<Enter>", lambda e: self.cv.bind_all("<MouseWheel>", lambda ev: self.cv.yview_scroll(-1 if ev.delta > 0 else 1, "units")))
-        self.cv.bind("<Leave>", lambda e: self.cv.unbind_all("<MouseWheel>"))
+        self.cv._wheel_target = True                      # molette : voir ui_common._on_wheel
+        install_wheel(self.cv)
         self.gridf.pack(fill="both", expand=True)
         # ---- fiche
         self.entryf = tk.Frame(f, bg=T["bg"])
@@ -183,6 +183,10 @@ class DexPage:
         a = tk.Label(box, image=img or "", bg=T["row"], text="" if img else "?", fg=T["faint"], font=(FONT, 40))
         a.image = img
         a.pack(expand=True)
+        if img:                                          # sprite animé (s'il est là ou dès qu'il est téléchargé)
+            from .anim import Animated
+            self._anim = Animated(a, self.w.img, size=150, shiny=self.shiny_view)
+            self._anim.set(sid)
         tg = tk.Frame(left, bg=T["panel"])
         tg.pack(pady=(6, 0))
         bn = Button(tg, "Normal", small=True, command=lambda: self._view(False))
@@ -226,13 +230,13 @@ class DexPage:
         if rare_today:
             fr = tk.Frame(mid, bg="#163a2a")
             fr.pack(fill="x", pady=(10, 0))
-            tk.Label(fr, text="✿ En herbes rares aujourd'hui : " + ", ".join(f"{p} ({n} case{'s' if n > 1 else ''})" for p, n, _i in rare_today[:3]),
-                     bg="#163a2a", fg="#4ade80", font=(FONT, 9), anchor="w", wraplength=520, justify="left").pack(side="left", padx=8, pady=6)
             Button(fr, "Chasser là", small=True, accent=True, command=lambda: self.w.hunt(sid, "rare")).pack(side="right", padx=4)
             Button(fr, "Carte", small=True, bg="#163a2a", command=lambda: self.w.goto_map(rare_place=rare_today[0][2])).pack(side="right")
+            fit(tk.Label(fr, text="✿ En herbes rares aujourd'hui : " + ", ".join(f"{p} ({n} case{'s' if n > 1 else ''})" for p, n, _i in rare_today[:3]),
+                         bg="#163a2a", fg="#4ade80", font=(FONT, 9), anchor="w")).pack(side="left", fill="x", expand=True, padx=8, pady=6)
         # résumé à droite
         q = tk.Frame(head, bg=T["panel"])
-        q.pack(side="right", padx=16, pady=14, anchor="n")
+        q.pack(side="right", padx=16, pady=14, anchor="n", before=mid)     # sa place d'abord : jamais coupé
         section(q, "STATS DE BASE", bg=T["panel"]).pack(anchor="w")
         tk.Label(q, text=str(sum(inf.get("stats") or [0])), bg=T["panel"], fg=T["text"], font=(FONT_B, 22)).pack(anchor="w")
         evo = D.evolution_chain(sid)
@@ -240,7 +244,7 @@ class DexPage:
         if len(nxt) > 1:
             section(q, "FAMILLE", bg=T["panel"]).pack(anchor="w", pady=(6, 0))
             tk.Label(q, text=" › ".join(data.name(s) for s, _m in [x for st_ in evo for x in st_][:4]), bg=T["panel"], fg=T["dim"],
-                     font=(FONT, 9), wraplength=200, justify="left").pack(anchor="w")
+                     font=(FONT, 9), wraplength=170, justify="left").pack(anchor="w")
         # ---- sous-onglets
         tabs = tk.Frame(B, bg=T["bg"])
         tabs.pack(fill="x", pady=(0, 8))

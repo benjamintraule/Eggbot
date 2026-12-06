@@ -161,6 +161,93 @@ check("GOOMY" not in s3.dex(), "espèce retirée à la main : la synchro ne la r
 with open(os.path.join(std, "config.json")) as f:
     check(json.load(f) == cfg, "Shiny Tracker : son fichier n'est jamais modifié")
 
+# ---------------------------------------------------------------- herbes rares : phases d'une famille (règle lue dans le journal du jeu)
+from eggbot.tracker import raregrass as RG
+ph = {p["sid"]: round(p["pct"] * 100) for p in RG.phases("PUPITAR")}
+check(ph == {"LARVITAR": 80, "PUPITAR": 16, "TYRANITAR": 4}, f"phases en herbes rares : Embrylex 80 %, Ymphect 16 %, Tyranocif 4 % ({ph})")
+check(len(RG.phases("MILTANK")) == 1 and RG.phases("BIDOOF") == [], "phases : Écrémeuh seul, Keunotor jamais en herbes rares")
+check(RG.relation("LARVITAR", "TYRANITAR") == "évolution" and RG.relation("TYRANITAR", "LARVITAR") == "pré-évolution"
+      and RG.relation("LARVITAR", "ABRA") == "autre", "rencontre : évolution / pré-évolution / autre Pokémon")
+# ---------------------------------------------------------------- shiny vu en combat -> dans le dex SEULEMENT à la capture
+from eggbot.gamelog import parse_line
+check(parse_line("19:11:34 INFO  CATCH    caught battler 1 slot 3 species 246") == ("capture", 246), "journal : ligne de capture lue")
+s7 = Store(os.path.join(tmp, "t7.json"), st_dir=os.path.join(tmp, "nost7"))
+s7.start_hunt("LARVITAR", "rare", battles="double")
+s7.encounter("LARVITAR", 30, battle_start=True)
+s7.shiny_seen("LARVITAR")
+check("LARVITAR" not in s7.dex() and s7.hunt["count"] == 1 and s7.s["pending"], "shiny vu : PAS encore dans le dex, chasse intacte")
+check(s7.celebrate and s7.celebrate["kind"] == "seen", "shiny vu : écran « Shiny trouvé ! »")
+s7.caught("LARVITAR")
+check("LARVITAR" in s7.dex() and s7.hunt["count"] == 0 and s7.hunt["status"] == "running" and s7.active,
+      "capturé : dans le dex, chasse à 0 qui continue (le compteur reste affiché)")
+check(s7.celebrate["kind"] == "caught", "capturé : écran « Shiny capturé ! »")
+s7.shiny_seen("TYRANITAR")
+s7.s["pending"]["when"] -= 60
+s7.encounter("LARVITAR", 30, battle_start=True)
+check("TYRANITAR" not in s7.dex() and s7.history()[0].get("lost") and not s7.s["pending"],
+      "shiny K.O. ou enfui (nouveau combat sans capture) : « raté » dans l'historique, pas dans le dex")
+check(s7.caught("ABRA") is None, "capture normale (pas de shiny en attente) : rien ne change")
+s7.toggle_run()
+check(s7.active and not s7.running, "pause : le compteur reste affiché (la chasse existe toujours)")
+# ---------------------------------------------------------------- sauvegarde du jeu : shinies déjà attrapés
+import struct
+from eggbot.tracker import savescan
+def _pk4(pid, species, tid, sid_):
+    a = struct.pack("<HHHH", species, 0, tid, sid_) + bytes(24)
+    blocks = {"A": a, "B": bytes(32), "C": bytes(32), "D": bytes(32)}
+    order = savescan._ORDERS[((pid >> 13) & 31) % 24]
+    body = b"".join(blocks[c] for c in order)
+    words = struct.unpack("<64H", body)
+    chk = sum(words) & 0xFFFF
+    seed, out = chk, []
+    for w in words:
+        seed = (seed * 0x41C64E6D + 0x6073) & 0xFFFFFFFF
+        out.append(w ^ (seed >> 16))
+    return struct.pack("<IHH", pid, 0, chk) + struct.pack("<64H", *out)
+tid, sid_ = 12345, 54321
+shiny_pid = ((tid ^ sid_ ^ 0x1234) << 16) | 0x1234          # xor = 0 -> shiny
+blob = bytes(64) + _pk4(shiny_pid, 246, tid, sid_) + _pk4(0x11112222, 63, tid, sid_) + bytes(64)
+sp = os.path.join(tmp, "save.bin")
+with open(sp, "wb") as f:
+    f.write(blob)
+found = savescan.scan(sp)
+check(found == [(shiny_pid, "LARVITAR")], f"sauvegarde : le shiny est trouvé, pas le Pokémon normal ({found})")
+s8 = Store(os.path.join(tmp, "t8.json"), st_dir=os.path.join(tmp, "nost8"))
+check(s8.import_save(found) == ["LARVITAR"] and s8.import_save(found) == [] and s8.dex()["LARVITAR"]["n"] == 1,
+      "sauvegarde relue : chaque Pokémon compté une seule fois")
+from eggbot.tracker import boxes as BX
+bp = BX.decode(_pk4(shiny_pid, 246, tid, sid_))
+check(bp and bp["sid"] == "LARVITAR" and bp["shiny"] and bp["level"] >= 1 and len(bp["stats"]) == 6, "boîtes PC : Pokémon décodé (espèce, shiny, stats)")
+check(BX.nature_effect(15) == (3, 1) and BX.hidden_power([31] * 6) == ("Ténèbres", 70), "boîtes PC : nature Modeste, Puissance Cachée")
+check(BX.nm(392, 228) == "Boule Fumée" and BX.nm(647, 247) == "Ball’Ombre", "boîtes PC : noms des objets et attaques du jeu")
+# ---------------------------------------------------------------- profil de chasseur
+from eggbot.tracker import profile as PRF
+check(PRF.level_of(0)[0] == 1 and PRF.level_of(PRF.xp_for(10))[0] == 10 and PRF.level_of(10 ** 9)[0] == PRF.MAX_LEVEL,
+      "profil : courbe des niveaux (1 -> 100)")
+ps = PRF.stats(s7)
+check(ps["shinies"] >= 1 and ps["xp"] > 0 and ps["level"] >= 1, f"profil : XP calculée sur l'historique ({ps['xp']} XP, niveau {ps['level']})")
+bdg = {b[0]: b for b in PRF.badges(ps)}
+check(bdg["first"][4] >= 0 and bdg["collect"][4] == -1, "profil : badge « Premier éclat » obtenu, « Collectionneur » pas encore")
+check(PRF.title_for(1) == "Débutant" and PRF.title_for(100) == "Champion chromatique" and len(PRF.unlocked_styles(1)) == 1,
+      "profil : titres et styles débloqués par niveau")
+# ---------------------------------------------------------------- musique
+from eggbot.tracker import sound
+check(sound.DEFAULT == "lagon" and all(os.path.exists(os.path.join(sound.DIR, k + ".wav")) for k, _n, _f in sound.SOUNDS),
+      "musique : Lagon par défaut, les 5 sons doux et graves sont là")
+os.environ.setdefault("EGGBOT_DATA_DIR", tmp)
+fake = os.path.join(tmp, "mon son.mp3")
+with open(fake, "wb") as f:
+    f.write(b"ID3" + bytes(100))
+dst = sound.import_file(fake)
+check(dst.endswith("son_shiny_perso.mp3") and os.path.exists(dst), "son perso : un .mp3 choisi est copié avec le bot")
+try:
+    sound.import_file(os.path.join(tmp, "x.ogg"))
+    check(False, "son perso : seulement .wav / .mp3")
+except ValueError:
+    check(True, "son perso : seulement .wav / .mp3")
+raw = sound._scaled(os.path.join(sound.DIR, "lagon.wav"), 50)
+check(raw[:4] == b"RIFF" and len(raw) > 10000, "musique : volume appliqué (wav valide)")
+
 print()
 print("TOUT EST OK" if not bad else f"{len(bad)} ECHEC(S)")
 sys.exit(1 if bad else 0)

@@ -122,3 +122,107 @@ def clusters(place: dict) -> list:
         else:
             groups.append([x, y, sid, x, y, 1])
     return [(g[0] / g[5], g[1] / g[5], g[2], g[5]) for g in groups]
+
+
+# ---------------------------------------------------------------- phases d'une famille en herbes rares
+# Lu dans les journaux du jeu (13 258 Doux Parfum sur herbe rare, ligne « RARE sweet scent: evolve roll N of 25, species A becomes B ») :
+# à chaque rencontre le jeu tire un nombre de 0 à 24. 5 à 24 : le Pokémon reste tel quel ; 1 à 4 : il apparaît une évolution plus loin ;
+# 0 : deux évolutions plus loin (le stade final). Le niveau de la route n'y change rien (Tyranocif vu au Nv 12).
+ROLL_SAME, ROLL_ONE, ROLL_TWO = 20 / 25, 4 / 25, 1 / 25
+
+
+def _children() -> dict:
+    if "kids" not in _cache:
+        kids = collections.defaultdict(list)
+        for e in data.load().get("evolutions", []):
+            if e.get("from"):
+                kids[e["from"]].append(e["s"])
+        _cache["kids"] = dict(kids)
+    return _cache["kids"]
+
+
+def _root(sid):
+    seen = set()
+    while sid and sid not in seen:
+        seen.add(sid)
+        f = data.evolves_from(sid)
+        if not f:
+            return sid
+        sid = f[0]
+    return sid
+
+
+def _pool_levels() -> dict:
+    """Espèce tirée par les herbes rares -> niveau de route minimum (0 = toutes les routes)."""
+    if "plv" not in _cache:
+        p = _load()["pools"]
+        lv = {}
+        for key, need in (("A", 0), ("B", 16), ("C", 30)):
+            for s in p[key]:
+                lv.setdefault(s, need)
+        for s, need in p["modern"]:
+            lv[s] = min(lv.get(s, 99), need)
+        _cache["plv"] = lv
+    return _cache["plv"]
+
+
+def phases(sid) -> list:
+    """Phases possibles en herbes rares pour la famille de `sid` : [{"sid", "pct", "from", "level", "sure"}], du premier au dernier
+    stade. Vide si la famille n'est jamais en herbes rares. "from" = l'espèce tirée par l'herbe rare (le jeu la fait évoluer ou non),
+    "level" = niveau de route minimum pour ce tirage, "sure" = proportions vues dans les journaux (familles à 3 stades sans
+    embranchement) ; sinon estimées avec la même règle."""
+    if not sid:
+        return []
+    root = _root(sid)
+    kids = _children()
+    plv = _pool_levels()
+    family, todo = [], [(root, 0)]
+    while todo:                                     # toute la famille, dans l'ordre des stades
+        s, d = todo.pop(0)
+        family.append((s, d))
+        todo += [(k, d + 1) for k in kids.get(s, [])]
+    out = {}
+    for base, d0 in family:
+        if base not in plv:
+            continue
+        lvl = plv[base]
+        sub = [(base, 0)]
+        lvl1 = kids.get(base, [])
+        lvl2 = [g for k in lvl1 for g in kids.get(k, [])]
+        branchy = len(lvl1) > 1 or len(lvl2) > len(lvl1)
+        if lvl2:
+            shares = [(base, ROLL_SAME)] + [(k, ROLL_ONE / len(lvl1)) for k in lvl1] + [(g, ROLL_TWO / len(lvl2)) for g in lvl2]
+        elif lvl1:
+            shares = [(base, ROLL_SAME)] + [(k, (ROLL_ONE + ROLL_TWO) / len(lvl1)) for k in lvl1]
+        else:
+            shares = [(base, 1.0)]
+        sure = bool(lvl2) and not branchy
+        for s, pct in shares:
+            o = out.setdefault(s, {"sid": s, "pct": 0.0, "from": base, "level": lvl, "sure": sure})
+            if lvl <= o["level"]:                    # plusieurs tirages possibles (ex. Gruikui partout, Grotichon Nv 17+) : le plus accessible
+                o.update({"pct": pct, "from": base, "level": lvl, "sure": sure})
+    order = {s: i for i, (s, _d) in enumerate(family)}
+    return sorted(out.values(), key=lambda o: order.get(o["sid"], 99))
+
+
+def relation(target, sid) -> str:
+    """Lien entre la cible et le Pokémon rencontré : "cible", "évolution", "pré-évolution", "même famille" ou "autre"."""
+    if not target or not sid:
+        return "autre"
+    if sid == target:
+        return "cible"
+    if _root(sid) != _root(target):
+        return "autre"
+    s = sid
+    while s:
+        f = data.evolves_from(s)
+        s = f[0] if f else None
+        if s == target:
+            return "évolution"
+    s = target
+    while s:
+        f = data.evolves_from(s)
+        s = f[0] if f else None
+        if s == sid:
+            return "pré-évolution"
+    return "même famille"

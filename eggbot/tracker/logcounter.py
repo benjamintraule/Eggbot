@@ -7,6 +7,7 @@ La chance exacte (« shiny chance a in b ») est aussi lue à chaque combat : c'
 Toutes les 3 s : synchro avec Shiny Tracker si son fichier a changé.
 """
 import threading
+import os
 import time
 
 from . import data
@@ -46,10 +47,14 @@ class Counter:
         return LogWatcher()
 
     def _run(self) -> None:
-        last_sync = last_try = 0.0
+        last_sync = last_try = last_save = 0.0
+        save_mtime = None
         while not self._stop.is_set():
             now = time.time()
             try:
+                if now - last_save >= 30.0:                 # shinies déjà dans le jeu (sauvegarde lue, jamais modifiée)
+                    last_save = now
+                    save_mtime = self._read_save(save_mtime)
                 if now - last_sync >= 3.0:
                     last_sync = now
                     self.store.sync_shiny_tracker()
@@ -65,6 +70,25 @@ class Counter:
             except Exception as e:                       # le compteur ne doit jamais tomber
                 self.status = f"Compteur : erreur {e!r}"
             self._stop.wait(self.poll)
+
+    def _read_save(self, last_mtime):
+        from . import savescan
+        p = savescan.save_path()
+        try:
+            m = os.path.getmtime(p)
+        except OSError:
+            return last_mtime
+        if m == last_mtime:
+            return last_mtime
+        new = self.store.import_save(savescan.scan(p))
+        if new:
+            try:
+                from ..logger import log
+                from . import data
+                log("Tracker : shinies trouvés dans la sauvegarde du jeu : " + ", ".join(data.name(s) for s in new))
+            except Exception:
+                pass
+        return m
 
     # ------------------------------------------------------------------ un tour : lit les nouvelles lignes
     def step(self) -> None:
@@ -86,6 +110,19 @@ class Counter:
         elif kind == "ko":
             if self.radar_battle:
                 self.radar_ko = True
+        elif kind == "capture":                          # un Pokémon sauvage attrapé : si c'est le shiny vu en combat -> shiny dex
+            entry = self.store.caught(data.from_internal(e[1]))
+            if entry:
+                try:
+                    from . import _request
+                    _request("show")                     # le panneau (et l'écran « Shiny capturé ! ») s'affiche même s'il était fermé
+                except Exception:
+                    pass
+                try:
+                    from ..logger import log
+                    log(f"Tracker : shiny capturé, ajouté au dex : {data.name(entry['target'])}")
+                except Exception:
+                    pass
         elif kind == "rencontre":
             sid = data.from_internal(e[1])
             start = self.first_of_battle or not self.in_battle

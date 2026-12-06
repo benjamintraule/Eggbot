@@ -50,6 +50,11 @@ def start():
         c = Counter(s)
         c.start()
         _counter = c
+        try:                                         # sprites animés de tous les Pokémon, téléchargés une fois en fond
+            from .anim import prefetch_all
+            prefetch_all()
+        except Exception:
+            pass
         return c
     except Exception as e:
         try:
@@ -74,10 +79,14 @@ def on_shiny(kind: str = "wild", place: str = "") -> None:
                     pass
             last = s.s.get("last_encounter")
             sid = last[0] if last else None
-        entry = s.shiny_found(sid or s.hunt.get("target"), source="EggBot", place=place)
         from ..logger import log
         from . import data
-        log(f"Tracker : shiny ajouté au dex : {data.name(entry['target'])}" + (" (phase)" if entry["phase"] else ""))
+        if kind == "wild":                           # pas encore à nous : il entre dans le dex à la CAPTURE (journal : « CATCH caught »)
+            p = s.shiny_seen(sid or s.hunt.get("target"), source="EggBot", place=place)
+            log(f"Tracker : shiny vu en combat : {data.name(p['sid'])} (ajouté au shiny dex quand il sera capturé)")
+        else:                                        # œuf éclos : il est déjà dans l'équipe
+            entry = s.shiny_found(sid or s.hunt.get("target"), source="EggBot", place=place)
+            log(f"Tracker : shiny ajouté au dex : {data.name(entry['target'])}" + (" (phase)" if entry["phase"] else ""))
         _request("show")
     except Exception as e:
         try:

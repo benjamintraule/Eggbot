@@ -51,7 +51,7 @@ def open_or_focus(root, st=None, tab=None, toggle=False):
         from .. import tracker
         st = tracker.store()
         tracker.start()
-    _win["w"] = TrackerWindow(root, st)
+    _win["w"] = TrackerWindow(root, st, full=toggle)        # ★ / F6 : le grand menu ; un shiny (ouverture auto) : le compteur
     if tab:
         _win["w"].show(tab)
     return _win["w"]
@@ -75,10 +75,61 @@ def shown() -> bool:
     return bool(w and w.visible)
 
 
+def monitor_at(x, y, default):
+    """Zone utile (gauche, haut, droite, bas) de l'écran qui contient le point (x, y) : Windows, plusieurs écrans. default ailleurs."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+        u = ctypes.windll.user32
+        u.MonitorFromPoint.restype = ctypes.c_void_p
+        h = u.MonitorFromPoint(wintypes.POINT(int(x), int(y)), 2)          # 2 = l'écran le plus proche
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        if h and u.GetMonitorInfoW(ctypes.c_void_p(h), ctypes.byref(mi)):
+            r = mi.rcWork
+            return r.left, r.top, r.right, r.bottom
+    except Exception:
+        pass
+    return default
+
+
+class RailButton(tk.Frame):
+    """Bouton de la barre de navigation : icône au-dessus, nom dessous."""
+
+    def __init__(self, master, icon, text, command):
+        super().__init__(master, bg=T["panel"], cursor="hand2", width=74, height=47)
+        self.pack_propagate(False)
+        self.active = False
+        self.i = tk.Label(self, text=icon, bg=T["panel"], font=(FONT, 14))
+        self.i.pack(pady=(3, 0))
+        self.t = tk.Label(self, text=text, bg=T["panel"], font=(FONT_B, 8))
+        self.t.pack()
+        for w in (self, self.i, self.t):
+            w.bind("<Button-1>", lambda e: command())
+            w.bind("<Enter>", lambda e: self._paint(True))
+            w.bind("<Leave>", lambda e: self._paint(False))
+        self._paint(False)
+
+    def set_active(self, on):
+        self.active = on
+        self._paint(False)
+
+    def _paint(self, hover):
+        bg = T["row_hi"] if (self.active or hover) else T["panel"]
+        fg = T["acc1"] if self.active else (T["text"] if hover else T["dim"])
+        for w in (self, self.i, self.t):
+            w.configure(bg=bg)
+        self.i.configure(fg=fg)
+        self.t.configure(fg=fg)
+
+
 class TrackerWindow:
     W, H = 1280, 820
 
-    def __init__(self, root, st):
+    def __init__(self, root, st, full=False):
         from .compact import Compact
         from .page_dex import DexPage
         from .page_hunt import HuntPage
@@ -111,24 +162,39 @@ class TrackerWindow:
         grip.pack(side="left", padx=(0, 6))
         title = tk.Label(head, text="★ TRACKER SHINY", bg=T["bg"], fg=T["acc1"], font=(FONT_B, 13))
         title.pack(side="left", padx=(0, 18))
-        self.tabs = {}
-        for key, lab in (("hunt", "Chasse"), ("map", "Carte"), ("dex", "Pokédex")):
-            b = Button(head, lab, command=lambda k=key: self.show(k))
-            b.pack(side="left", padx=3)
-            self.tabs[key] = b
         Button(head, "✕", small=True, danger=True, command=self.hide).pack(side="right", padx=(10, 0))
         self.b_counter = Button(head, "▶ Compteur", accent=True, command=self.to_compact)
-        self.status = tk.Label(head, text="", bg=T["bg"], fg=T["faint"], font=(FONT, 9))
-        self.status.pack(side="right")
+        self.status = tk.Label(head, text="", bg=T["bg"], fg=T["faint"], font=(FONT, 9), width=1, anchor="e")
+        self.status.pack(side="right", fill="x", expand=True)        # se coupe s'il manque de place, jamais les boutons
         self.draggable(head, grip, title, self.status)       # glisser l'en-tête = déplacer ; double-clic = retour sous la barre
-        self.body = tk.Frame(self.full, bg=T["bg"])
-        self.body.pack(fill="both", expand=True, padx=14, pady=(0, 12))
-        self.pages = {"hunt": HuntPage(self), "map": MapPage(self), "dex": DexPage(self)}
+        row = tk.Frame(self.full, bg=T["bg"])
+        row.pack(fill="both", expand=True)
+        # barre de navigation à gauche (icône + nom) : Chasse, Carte, Pokédex, Shiny dex, Réglages
+        rail = tk.Frame(row, bg=T["panel"], highlightthickness=1, highlightbackground=T["line"])
+        rail.pack(side="left", fill="y", padx=(10, 0), pady=(0, 12))
+        self.tabs = {}
+        for key, icon, lab in (("hunt", "★", "Chasse"), ("rare", "✿", "Herbes rares"), ("map", "◎", "Carte"), ("dex", "▦", "Pokédex"), ("shiny", "✦", "Shiny dex"), ("boxes", "▣", "Boîtes PC"), ("profile", "♛", "Profil"),
+                               ("settings", "⚙", "Réglages")):
+            b = RailButton(rail, icon, lab, command=lambda k=key: self.show(k))
+            b.pack(fill="x", padx=4, pady=(6 if key == "hunt" else 2, 0))
+            self.tabs[key] = b
+        self.body = tk.Frame(row, bg=T["bg"])
+        self.body.pack(side="left", fill="both", expand=True, padx=12, pady=(0, 12))
+        from .page_boxes import BoxesPage
+        from .page_profile import ProfilePage
+        from .page_rare import RarePage
+        from .page_settings import SettingsPage
+        self.pages = {"hunt": HuntPage(self), "rare": RarePage(self), "map": MapPage(self), "dex": DexPage(self),
+                      "boxes": BoxesPage(self), "profile": ProfilePage(self),
+                      "settings": SettingsPage(self)}
         # --- petit compteur
         self.compact = Compact(self)
         self.draggable(*self.compact.grab)
-        if st.running:
+        if st.active and not full:
             self.to_compact()
+        elif full:                                       # premier clic sur ★ : le grand menu, même si une chasse est lancée
+            self.wanted_full = True
+            self.to_full()
         else:
             self.to_full()
         self.top.update_idletasks()
@@ -201,13 +267,13 @@ class TrackerWindow:
         gl, gt, gr, gb = game_rect if game_rect else (0, 0, sw, sh)
         off = self.st.s.get(self._key())
         if self.compact_on:
-            w, h = self.compact.W, self.compact.H
+            w, h = self.compact.size()
         else:
             w = int(min(self.W, max(900, (gr - gl) - 16)))
         if off:                                          # position choisie en glissant : gardée PAR RAPPORT au HUD (il suit le HUD)
             x, y = hx + int(off[0]), hy + int(off[1])
             if not self.compact_on:
-                h = int(min(self.H, max(420, min(gb, sh) - y - 8)))
+                h = self.H                               # recalé plus bas sur la hauteur de SON écran
         else:
             if self.compact_on:
                 x = hx + hw - w
@@ -216,8 +282,14 @@ class TrackerWindow:
                 h = int(min(self.H, max(520, max(gb - (hy + hh) - 12, hy - gt - 12))))
             below = (hy + hh + 4 + h <= max(gb, sh)) or (hy - h - 4 < 0)
             y = hy + hh + 4 if below else hy - h - 4
-        x = int(max(0, min(x, sw - w)))
-        y = int(max(0, min(y, sh - 60)))
+        # l'écran (moniteur) où il doit aller : celui où on l'a glissé, sinon celui du HUD (plusieurs écrans possibles)
+        ml, mt, mr, mb = monitor_at(int(x + w / 2), int(y + 20), (0, 0, sw, sh))
+        if off and not self.compact_on:
+            h = int(min(self.H, max(420, mb - y - 8)))
+        w = int(min(w, mr - ml - 8))                     # petit écran : le panneau ne dépasse jamais de son écran
+        h = int(min(h, mb - mt - 8))
+        x = int(max(ml, min(x, mr - w)))
+        y = int(max(mt, min(y, mb - 60)))
         geom = f"{w}x{h}+{x}+{y}"
         if geom != self._geom:
             self._geom = geom
@@ -274,14 +346,22 @@ class TrackerWindow:
         if self.compact_on:
             self.wanted_full = True
             self.to_full()
+        page = "dex" if key == "shiny" else key
+        if page == "dex":
+            d = self.pages["dex"]
+            want = "got" if key == "shiny" else ("all" if d.filter == "got" and self.tab == "shiny" else d.filter)
+            if d.filter != want:
+                d.filter = want
+                self._ver = -1
         for k, p in self.pages.items():
-            if k != key:
+            if k != page:
                 p.frame.pack_forget()
-            self.tabs[k].set_active(k == key)
+        for k, b in self.tabs.items():
+            b.set_active(k == key)
         if key != self.tab:
             self.tab = key
-            self.pages[key].frame.pack(fill="both", expand=True)
-            self.pages[key].refresh(force=True)
+            self.pages[page].frame.pack(fill="both", expand=True)
+            self.pages[page].refresh(force=True)
 
     def goto_dex(self, sid):
         """Fiche Pokédex d'un Pokémon (depuis n'importe où : carte, herbes rares, historique...)."""
@@ -315,7 +395,7 @@ class TrackerWindow:
         self._geom = None
         self.b_counter.pack_forget()
         if self.st.running:
-            self.b_counter.pack(side="right", padx=(10, 0))
+            self.b_counter.pack(side="right", padx=(10, 0), before=self.status)
         if self.tab is None:
             self.show("hunt")
 
@@ -325,10 +405,15 @@ class TrackerWindow:
             if not self.top.winfo_exists():
                 return
             running = self.st.running
-            if running and not self.compact_on and not self.wanted_full:
+            if self.st.active and not self.compact_on and not self.wanted_full:
                 self.to_compact()
-            elif not running and self.compact_on:
+            elif not self.st.active and self.compact_on:     # seulement quand la chasse est terminée (■), pas en pause ni après un shiny
                 self.to_full()
+            self._level_check()
+            cel = getattr(self.st, "celebrate", None)
+            if cel is not None:
+                self.st.celebrate = None
+                self.celebrate(cel)
             if self.visible:
                 if self.st.ver != self._ver:
                     self._ver = self.st.ver
@@ -337,8 +422,8 @@ class TrackerWindow:
                     else:
                         self.b_counter.pack_forget()
                         if running:
-                            self.b_counter.pack(side="right", padx=(10, 0))
-                        self.pages[self.tab].refresh()
+                            self.b_counter.pack(side="right", padx=(10, 0), before=self.status)
+                        self.pages['dex' if self.tab == 'shiny' else self.tab].refresh()
                 elif self.compact_on:
                     self.compact.tick()                 # chrono et rythme bougent même sans nouvelle rencontre
                 self._status()
@@ -356,6 +441,37 @@ class TrackerWindow:
         if stt.get("seen"):
             txt += f"   ·   Synchro Shiny Tracker : {time.strftime('%H:%M', time.localtime(stt['seen']))}"
         self.status.configure(text=txt, fg=T["faint"])
+
+    def _level_check(self):
+        """Profil de chasseur : un niveau gagné -> petite annonce avec confettis (vérifié quand quelque chose a changé)."""
+        if self.st.ver == getattr(self, "_lv_ver", None) or time.time() - getattr(self, "_lv_t", 0) < 3:
+            return
+        self._lv_ver, self._lv_t = self.st.ver, time.time()
+        try:
+            from . import profile as PR
+            p = PR.settings(self.st)
+            lv = PR.stats(self.st)["level"]
+            if not p.get("seen_level"):
+                p["seen_level"] = lv                      # premier lancement : pas d'annonce pour les niveaux déjà là
+                self.st.touch(True)
+            elif lv > p["seen_level"]:
+                old, p["seen_level"] = p["seen_level"], lv
+                self.st.touch(True)
+                from .celebrate import LevelUp
+                LevelUp(self, old, lv)
+        except Exception:
+            pass
+
+    def celebrate(self, entry):
+        """Écran « Shiny trouvé ! » par-dessus le compteur (sprite, confettis, musique). Le compteur reste là derrière."""
+        try:
+            from .celebrate import Celebration
+            old = getattr(self, "_cel", None)
+            if old is not None:
+                old.close()
+            self._cel = Celebration(self, entry)
+        except Exception as e:
+            self.status.configure(text=f"(écran shiny : {e!r})", fg=T["red"])
 
     def close(self):
         self.hide()
