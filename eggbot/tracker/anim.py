@@ -211,6 +211,18 @@ class Animated:
         self._retry = 0
         self._step()
 
+    def redraw(self):
+        """Réaffiche l'image en cours (après que le widget a pris sa vraie taille)."""
+        try:
+            if self.fr:
+                img, _d = self.fr[(self.i - 1) % len(self.fr)]
+                self.l.configure(image=img)
+            elif self.sid:
+                img = self.images.get(self.sid, self.size, shiny=self.shiny)
+                self.l.configure(image=img or "")
+        except tk.TclError:
+            pass
+
     def _schedule(self, ms, fn):
         try:
             if self._job:

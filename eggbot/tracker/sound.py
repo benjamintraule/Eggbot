@@ -14,7 +14,20 @@ from . import data
 SOUNDS = (  # (clé, nom affiché, famille) : les sons doux et graves (les autres ont été retirés, trop aigus)
     ("velours", "Velours", "grave"), ("nuage", "Nuage", "grave"), ("miel", "Miel", "grave"), ("coton", "Coton", "grave"),
     ("lagon", "Lagon", "grave"),
+    # sons « récompense » du profil de chasseur : effets sonores façon mèmes, 100 % synthétisés (aucun extrait copié),
+    # débloqués par le niveau (REWARD_LEVEL)
+    ("meme_piece", "Pièce 8-bit", "recompense"), ("meme_bonk", "Bonk + boing", "recompense"),
+    ("meme_grillons", "Grillons (silence gênant)", "recompense"), ("meme_ding", "Jackpot du casino", "recompense"),
+    ("meme_levelup", "Level up 8-bit", "recompense"), ("meme_whoosh", "Scratch de disque", "recompense"),
+    ("meme_tada", "Ta-da !", "recompense"), ("meme_gameover", "Game over 8-bit", "recompense"),
+    ("meme_boum", "Boom grave", "recompense"), ("meme_sirene", "Sirène wiu-wiu", "recompense"),
+    ("meme_klaxon", "Corne de brume MLG", "recompense"), ("meme_trombone", "Trombone triste", "recompense"),
+    ("meme_roulement", "Roulement + ba-dum-tss", "recompense"), ("meme_foule", "Foule en délire", "recompense"),
+    ("meme_victoire", "Fanfare de victoire", "recompense"), ("meme_epique", "Dun dun DUUUN", "recompense"),
 )
+REWARD_LEVEL = {"meme_piece": 5, "meme_bonk": 12, "meme_grillons": 20, "meme_ding": 30, "meme_levelup": 45, "meme_whoosh": 60,
+                "meme_tada": 80, "meme_gameover": 100, "meme_boum": 140, "meme_sirene": 180, "meme_klaxon": 220, "meme_trombone": 280,
+                "meme_roulement": 340, "meme_foule": 420, "meme_victoire": 520, "meme_epique": 650}
 DEFAULT = "lagon"
 DIR = os.path.join(data.DATA_DIR, "sounds")
 _last = {"t": 0.0}

@@ -49,6 +49,19 @@ PAYLOAD = {"tag_name": "v6.4", "body": "Nouveauté : mise à jour automatique", 
 with mock.patch.object(updater, "_get", lambda url, timeout=8: Resp(PAYLOAD)):
     rel = updater.latest_release("x/y")
 check("Release : version et zip trouvés", rel and rel["version"] == "6.4" and rel["url"] == "https://x/EggBot.zip", rel)
+def _rel(tag, zip_=True):
+    return {"tag_name": tag, "draft": False, "prerelease": False, "html_url": f"https://x/{tag}", "body": "",
+            "assets": [{"name": "EggBot.zip", "browser_download_url": f"https://x/{tag}/EggBot.zip", "size": 1}] if zip_ else []}
+
+
+LISTE = [_rel("v2.04"), _rel("v2.05"), _rel("v2.03"), _rel("v1.47")]           # « Latest » de GitHub n'est pas forcément la plus haute
+with mock.patch.object(updater, "_get", lambda url, timeout=8: Resp(LISTE)), mock.patch.object(updater, "__version__", "2.03"):
+    rel = updater.latest_release("x/y")
+check("2.03 installée : 2.05 trouvée même si 2.04 est sortie entre les deux", rel and rel["version"] == "2.05" and rel["url"], rel)
+LISTE2 = [_rel("v2.05", zip_=False), _rel("v2.04"), _rel("v2.03")]
+with mock.patch.object(updater, "_get", lambda url, timeout=8: Resp(LISTE2)), mock.patch.object(updater, "__version__", "2.03"):
+    rel = updater.latest_release("x/y")
+check("2.05 pas encore fabriquée : 2.04 (avec EggBot.zip) proposée tout de suite", rel and rel["tag"] == "v2.04", rel)
 with mock.patch.object(updater, "_get", side_effect=OSError("pas d'internet")):
     check("pas de réseau / pas de Release : None sans exception", updater.latest_release("x/y") is None)
 

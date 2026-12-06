@@ -24,7 +24,7 @@ from ..config import *      # noqa: F401,F403
 from .. import __version__, modes, settings, targets
 from ..winio import PAUSE_KEY, _stop_flag, is_paused, pause_available, set_console_visible, toggle_pause
 from .draw import Draw
-from .theme import THEME_ORDER, THEMES, T, acc, lerp
+from .theme import THEME_ORDER, THEMES, T, acc, lerp, theme_locked
 
 # (id du mode, libellé de la puce) ; None = petit espace entre deux familles
 CHIPS = ("express", "shinyexp", None, "shinyhunt", "honey", None, "buyhoney", "happy")
@@ -384,7 +384,8 @@ class BarView:
         elif k == "tsec":
             hub._tsec = None if hub._tsec == rest else rest
         elif k == "theme":
-            hub.set_theme(rest)
+            if not theme_locked(rest):                 # thème récompense pas encore débloqué : rien (le niveau requis est affiché)
+                hub.set_theme(rest)
         elif k == "speed":
             if rest == "auto":
                 self.read_speed()
@@ -832,9 +833,10 @@ class BarView:
         ox1 = W - 14 - w
         on = hub._panel == "tools"
         self.chip_btn("outils", ox1, y1, W - 14, y2, "Outils", on=on, outline_acc=not on)
-        tx1 = ox1 - 5 - (y2 - y1 + 6)                          # ★ = fenêtre Tracker : chasse, carte, shiny dex (F6)
         from .. import tracker as _trk
-        self.chip_btn("tracker", tx1, y1, ox1 - 5, y2, "★", on=_trk.panel_shown())
+        tlab = _trk.bar_label()                                  # « ★ » ou, avec la récompense « Badge de niveau », « ★ 17 »
+        tx1 = ox1 - 5 - max(y2 - y1 + 6, f["text"].measure(tlab) + 20)   # ★ = fenêtre Tracker : chasse, carte, shiny dex (F6)
+        self.chip_btn("tracker", tx1, y1, ox1 - 5, y2, tlab, on=_trk.panel_shown())
         self.speed_chips(x + 4, y1, y2, tx1 - 8)
 
     def speed_chips(self, x, y1, y2, xmax):
@@ -1247,13 +1249,20 @@ class BarView:
         self.zone("opt:anim", x1 - 6, y, x2 + 6, y + 32)
         cv.create_line(x1, y + 32, x2, y + 32, fill=T["line"])
         y += 40
-        # thèmes : 6 vignettes par ligne
-        per = 6
+        # thèmes : 9 vignettes par ligne (avec les thèmes récompense du profil de chasseur)
+        per = 9
         tw = (x2 - x1 - (per - 1) * 8) / per
         cur = getattr(hub, "_theme", "neon")
-        for i, tid in enumerate(THEME_ORDER):
+        # thèmes récompense : seulement ceux déjà débloqués + le PROCHAIN à débloquer (les 40 autres sont dans l'onglet Profil du tracker)
+        nxt = next((t for t in THEME_ORDER if theme_locked(t)), None)
+        shown = [t for t in THEME_ORDER if not theme_locked(t) or t == nxt]
+        if len(shown) > 27:                            # 3 lignes au plus : les 11 de base, le thème choisi et les plus récents débloqués
+            base, extra = shown[:11], shown[11:]
+            keep = set(extra[-(15 if nxt else 16):]) | {cur} | ({nxt} if nxt else set())
+            shown = base + [t for t in extra if t in keep][-16:]
+        for i, tid in enumerate(shown):
             th = THEMES[tid]
-            tx, ty = x1 + (i % per) * (tw + 8), y + (i // per) * 62
+            tx, ty = x1 + (i % per) * (tw + 8), y + (i // per) * 56
             on, lit = tid == cur, hv == f"theme:{tid}"
             d.rrect(tx, ty, tx + tw, ty + 36, 9, fill=th["bg"], outline=T["text"] if on else (acc()[0] if lit else th["line"]), width=2 if on else 1)
             c1, c2 = th["acc1"], th["acc2"]
@@ -1262,9 +1271,14 @@ class BarView:
             else:
                 d.gradient_h(tx + 9, ty + 25, tx + tw - 9, ty + 29, c1, c2, steps=12)
             cv.create_oval(tx + 9, ty + 9, tx + 17, ty + 17, fill=c1, outline="")
-            cv.create_text(tx + tw / 2, ty + 47, text=d.fit(th["name"], f["small"], tw + 6), fill=T["text"] if on else T["dim"], font=f["small"])
+            lock = theme_locked(tid)
+            if lock:                                   # thème récompense : cadenas + niveau de chasseur requis (onglet Profil du tracker)
+                d.rrect(tx, ty, tx + tw, ty + 36, 9, fill=lerp(th["bg"], "#000000", 0.45), outline=th["line"])
+                cv.create_text(tx + tw / 2, ty + 18, text=f"🔒 Nv {lock}", fill="#e5e5e5", font=f["small"])
+            cv.create_text(tx + tw / 2, ty + 47, text=d.fit(th["name"], f["small"], tw + 6), fill=T["text"] if on else (T["faint"] if lock else T["dim"]),
+                           font=f["small"])
             self.zone(f"theme:{tid}", tx, ty, tx + tw, ty + 56)
-        y += ((len(THEME_ORDER) - 1) // per + 1) * 62 + 6
+        y += ((len(shown) - 1) // per + 1) * 56 + 6
         # -- pied
         cv.create_line(X1 + 1, y, X2 - 1, y, fill=T["line"])
         y += 12

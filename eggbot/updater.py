@@ -46,22 +46,41 @@ def _get(url: str, timeout: float = TIMEOUT):
     return urllib.request.urlopen(req, timeout=timeout)
 
 
+def _rel_info(data: dict, repo: str) -> dict:
+    tag = data.get("tag_name") or ""
+    asset = next((a for a in data.get("assets", []) if a.get("name") == ASSET_NAME), None)
+    return {"tag": tag, "version": re.sub(r"^[^0-9]*", "", tag) or ".".join(map(str, parse_version(tag))), "notes": (data.get("body") or "").strip(),
+            "page": data.get("html_url") or f"https://github.com/{repo}/releases", "url": asset.get("browser_download_url") if asset else None,
+            "size": asset.get("size") if asset else None}
+
+
 def latest_release(repo: str = None):
-    """Dernière Release publiée : dict {tag, version, notes, page, url (EggBot.zip) , size} ou None (aucune Release, pas de réseau...)."""
+    """La PLUS HAUTE version publiée (pas forcément celle que GitHub marque « Latest ») : dict {tag, version, notes, page, url
+    (EggBot.zip), size} ou None. On lit la liste des Releases et on prend le plus grand numéro, en préférant une Release dont
+    EggBot.zip est déjà fabriqué (sinon la mise à jour automatique est impossible : la page s'ouvrirait). Avant, seule la Release
+    « Latest » était lue : selon l'ordre de création des Releases, une version (ex. 2.05 après 2.03) pouvait passer inaperçue."""
     repo = repo or UPDATE_REPO
     if not repo:
         return None
     try:
-        with _get(f"https://api.github.com/repos/{repo}/releases/latest") as r:
-            data = json.loads(r.read().decode("utf-8"))
-    except Exception as e:                                       # 404 = pas encore de Release ; sinon réseau coupé, limite d'API...
-        log(f"Mise à jour : lecture de la dernière version impossible ({e!r})")
+        with _get(f"https://api.github.com/repos/{repo}/releases?per_page=30") as r:
+            rows = json.loads(r.read().decode("utf-8"))
+        if isinstance(rows, dict):                                  # ancienne réponse (une seule Release) : on la garde
+            rows = [rows]
+    except Exception as e:                                          # pas de réseau, limite de l'API GitHub, dépôt introuvable...
+        log(f"Mise à jour : lecture des versions impossible ({e!r})")
         return None
-    tag = data.get("tag_name") or ""
-    asset = next((a for a in data.get("assets", []) if a.get("name") == ASSET_NAME), None)
-    return {"tag": tag, "version": ".".join(map(str, parse_version(tag))), "notes": (data.get("body") or "").strip(),
-            "page": data.get("html_url") or f"https://github.com/{repo}/releases", "url": asset.get("browser_download_url") if asset else None,
-            "size": asset.get("size") if asset else None}
+    rels = [_rel_info(d, repo) for d in rows if isinstance(d, dict) and not d.get("draft") and not d.get("prerelease")
+            and parse_version(d.get("tag_name"))]
+    if not rels:
+        return None
+    top = max(rels, key=lambda x: parse_version(x["tag"]))
+    ready = [x for x in rels if x["url"]]
+    best_ready = max(ready, key=lambda x: parse_version(x["tag"])) if ready else None
+    pick = top if top["url"] or not best_ready or not is_newer(best_ready["tag"], __version__) else best_ready
+    log(f"Mise à jour : installée {__version__}, la plus récente publiée {top['version']}"
+        + ("" if top["url"] else " (EggBot.zip pas encore fabriqué)") + (f" -> proposée {pick['version']}" if pick is not top else ""))
+    return pick
 
 
 def install_dir() -> str:
@@ -166,8 +185,8 @@ def _info(title: str, text: str) -> None:
         ctypes.windll.user32.MessageBoxW(0, text, title, 0x40 | 0x40000)
 
 
-def check_and_offer() -> None:
-    rel = latest_release()
+def check_and_offer(rel: dict = None) -> None:
+    rel = rel or latest_release()
     if rel is None or not is_newer(rel["tag"], __version__):
         return
     notes = rel["notes"]
@@ -193,14 +212,31 @@ def check_and_offer() -> None:
     apply(root)
 
 
+_offered = set()
+
+
 def check_async() -> None:
-    """À appeler au démarrage : vérifie en arrière-plan (le bot démarre sans attendre)."""
+    """À appeler au démarrage : vérifie en arrière-plan (le bot démarre sans attendre), puis de nouveau toutes les
+    UPDATE_RECHECK_MINUTES minutes tant que le bot reste ouvert (une version publiée pendant qu'il tourne est aussi proposée)."""
     if not UPDATE_CHECK or not UPDATE_REPO:
         return
 
     def run():
+        import time
         try:
-            check_and_offer()
-        except Exception as e:
-            log(f"Mise à jour : erreur inattendue ({e!r})")
+            from . import config
+            every = float(getattr(config, "UPDATE_RECHECK_MINUTES", 30) or 0)
+        except Exception:
+            every = 30.0
+        while True:
+            try:
+                rel = latest_release()
+                if rel is not None and is_newer(rel["tag"], __version__) and rel["tag"] not in _offered:
+                    _offered.add(rel["tag"])                 # une même version n'est proposée qu'une fois par lancement
+                    check_and_offer(rel)
+            except Exception as e:
+                log(f"Mise à jour : erreur inattendue ({e!r})")
+            if every <= 0:
+                return
+            time.sleep(every * 60)
     threading.Thread(target=run, name="eggbot-update", daemon=True).start()

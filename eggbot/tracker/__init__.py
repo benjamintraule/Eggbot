@@ -133,3 +133,26 @@ def panel_shown() -> bool:
         return shown()
     except Exception:
         return False
+
+
+def hunter_level() -> int:
+    """Niveau du profil de chasseur (débloque des thèmes et des effets du HUD). 1 si le tracker n'est pas prêt."""
+    try:
+        from . import profile
+        return profile.cached_level(store())
+    except Exception:
+        return 1
+
+
+def bar_label() -> str:
+    """Texte de la puce ★ de la barre du HUD (récompense « Puce ★ de la barre » : niveau, rang)."""
+    try:
+        from . import profile
+        st = store()
+        lv = profile.cached_level(st)
+        it = profile.equipped(st, "bar_badge", lv)
+        if it[3]:
+            return it[3].format(lv=lv, rank=profile.rank_of(lv))
+    except Exception:
+        pass
+    return "★"

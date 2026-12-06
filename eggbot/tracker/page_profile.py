@@ -11,12 +11,53 @@ from .ui_common import FONT, FONT_B, GOLD, Button, Scroll, T, card, fit
 CARD_H = 230
 
 
+class Fold:
+    """Section repliable (menu déroulant) : un en-tête « ▸ Titre   résumé » qui ouvre/ferme son contenu. Le contenu n'est construit
+    qu'à l'ouverture, et la page se souvient des sections ouvertes."""
+
+    def __init__(self, page, parent, key, title, info, build, bg=None):
+        bg = bg or T["panel"]
+        self.page, self.key, self.build = page, key, build
+        self.box = tk.Frame(parent, bg=bg)
+        self.box.pack(fill="x", pady=2)
+        self.hd = tk.Frame(self.box, bg=T["row"], cursor="hand2", highlightthickness=1, highlightbackground=T["line"])
+        self.hd.pack(fill="x")
+        self.ar = tk.Label(self.hd, text="", bg=T["row"], fg=T["acc1"], font=(FONT_B, 10), width=2)
+        self.ar.pack(side="left", padx=(6, 0), pady=4)
+        self.tl = tk.Label(self.hd, text=title, bg=T["row"], fg=T["text"], font=(FONT_B, 10), anchor="w")
+        self.tl.pack(side="left")
+        self.il = tk.Label(self.hd, text=info, bg=T["row"], fg=T["dim"], font=(FONT, 8))
+        self.il.pack(side="right", padx=10)
+        self.body = tk.Frame(self.box, bg=bg)
+        for w in (self.hd, self.ar, self.tl, self.il):
+            w.bind("<Button-1>", lambda e: self.toggle())
+            w.bind("<Enter>", lambda e: self.tl.configure(fg=T["acc1"]))
+            w.bind("<Leave>", lambda e: self.tl.configure(fg=T["text"]))
+        self._show(key in page._open)
+
+    def _show(self, on):
+        self.ar.configure(text="▾" if on else "▸")
+        if on:
+            if not self.body.winfo_children():
+                self.build(self.body)
+            self.body.pack(fill="x", padx=(10, 0), pady=(4, 6))
+        else:
+            self.body.pack_forget()
+
+    def toggle(self):
+        on = self.key not in self.page._open
+        (self.page._open.add if on else self.page._open.discard)(self.key)
+        self._show(on)
+
+
 class ProfilePage:
     def __init__(self, win):
         self.w, self.st = win, win.st
+        self._open = set()                               # sections dépliées (gardées quand la page se redessine)
         self.frame = tk.Frame(win.body, bg=T["bg"])
+        self._build_preview()                            # colonne de droite : aperçu en direct, toujours visible
         self.sc = Scroll(self.frame, bg=T["bg"])
-        self.sc.pack(fill="both", expand=True)
+        self.sc.pack(side="left", fill="both", expand=True)
         L = self.sc.inner
         # ---- la carte
         self.cv = tk.Canvas(L, height=CARD_H, bg=T["bg"], highlightthickness=0)
@@ -59,9 +100,24 @@ class ProfilePage:
         tk.Label(r, text="Avatar", bg=T["panel"], fg=T["text"], font=(FONT_B, 10), width=12, anchor="w").pack(side="left")
         Button(r, "Choisir un shiny…", small=True, command=self._avatar_picker).pack(side="left")
         tk.Label(r, text="  (un Pokémon de ton shiny dex)", bg=T["panel"], fg=T["dim"], font=(FONT, 8)).pack(side="left")
-        tk.Label(c, text="Style de carte", bg=T["panel"], fg=T["text"], font=(FONT_B, 10), anchor="w").pack(fill="x", padx=16, pady=(8, 2))
-        self.sgrid = tk.Frame(c, bg=T["panel"])
-        self.sgrid.pack(fill="x", padx=16, pady=(0, 14))
+        r = tk.Frame(c, bg=T["panel"])
+        r.pack(fill="x", padx=16, pady=3)
+        tk.Label(r, text="Heure", bg=T["panel"], fg=T["text"], font=(FONT_B, 10), width=12, anchor="w").pack(side="left")
+        self.b_day = Button(r, "", small=True, command=self._toggle_day)
+        self.b_day.pack(side="left")
+        self.l_hour = tk.Label(r, text="", bg=T["panel"], fg=T["dim"], font=(FONT, 8))
+        self.l_hour.pack(side="left", padx=8)
+        self.sgrid = tk.Frame(c, bg=T["panel"])            # « Style de carte » : section repliable
+        self.sgrid.pack(fill="x", padx=16, pady=(8, 14))
+        # ---- récompenses qui changent les HUD
+        h = card(L)
+        h.pack(fill="x", pady=(0, 10))
+        tk.Label(h, text="RÉCOMPENSES DU HUD", bg=T["panel"], fg=T["acc1"], font=(FONT_B, 12), anchor="w").pack(fill="x", padx=16, pady=(12, 2))
+        fit(tk.Label(h, text="Débloquées avec ton niveau de chasseur. Ouvre une section, puis choisis dans le menu ▾ : le HUD, le "
+                             "tracker, le compteur et l'écran shiny changent tout de suite.", bg=T["panel"], fg=T["dim"], font=(FONT, 8),
+                     anchor="w")).pack(fill="x", padx=16)
+        self.hud = tk.Frame(h, bg=T["panel"])
+        self.hud.pack(fill="x", padx=16, pady=(6, 14))
         # ---- récompenses + XP
         two = tk.Frame(L, bg=T["bg"])
         two.pack(fill="x", pady=(0, 10))
@@ -71,6 +127,104 @@ class ProfilePage:
         self.xpc.pack(side="left", fill="both", expand=True, padx=(5, 0))
         self.stt = None
         self.frame.after(60, self._anim_tick)
+
+    # ------------------------------------------------------------------ aperçu en direct
+    def _build_preview(self):
+        from .compact import Compact
+        side = tk.Frame(self.frame, bg=T["bg"], width=Compact.W + 26)
+        side.pack(side="right", fill="y", padx=(10, 0))
+        side.pack_propagate(False)                       # largeur fixe : l'aperçu qui bouge ne fait plus trembler la page
+        c = card(side)
+        c.pack(fill="x")
+        tk.Label(c, text="APERÇU EN DIRECT", bg=T["panel"], fg=T["acc1"], font=(FONT_B, 11), anchor="w").pack(fill="x", padx=12,
+                                                                                                         pady=(10, 0))
+        self.pv_info = tk.Label(c, text="", bg=T["panel"], fg=T["dim"], font=(FONT, 8), anchor="nw", justify="left",
+                                wraplength=Compact.W, height=3)
+        self.pv_info.pack(fill="x", padx=12, pady=(2, 6))
+        box = tk.Frame(c, bg=T["panel"])
+        box.pack(padx=10)
+        self.pv = Compact(self.w, parent=box, preview=True)
+        self.pv.frame.update_idletasks()
+        box.configure(width=Compact.W, height=self.pv.frame.winfo_reqheight() + 14)
+        box.pack_propagate(False)                        # taille fixe : le +1 qui rebondit ou le sprite qui grandit ne bougent rien
+        self.pv.frame.pack(fill="both", expand=True)
+        tk.Label(c, text="Barre du HUD et grand panneau", bg=T["panel"], fg=T["dim"], font=(FONT, 8), anchor="w").pack(
+            fill="x", padx=12, pady=(10, 2))
+        self.pv_hud = tk.Canvas(c, width=Compact.W, height=74, bg=T["panel"], highlightthickness=0)
+        self.pv_hud.pack(padx=10, pady=(0, 6))
+        r = tk.Frame(c, bg=T["panel"])
+        r.pack(fill="x", padx=10, pady=(0, 10))
+        Button(r, "▶ Rencontres", small=True, command=lambda: self._pv_hits(5)).pack(side="left", padx=(0, 3))
+        Button(r, "✕ Mon équipement", small=True, command=self._pv_clear).pack(side="left")
+        self._pv_tok = 0
+        self._pv_clear()
+        self._pv_t = 0
+        self.frame.after(150, self._pv_tick)
+
+    def _pv_hits(self, n):
+        for i in range(n):
+            self.frame.after(i * 700, self.pv.preview_hit)
+
+    def _pv_clear(self):
+        self.pv.override = {}
+        self.pv_info.configure(text="Ce que tu as équipé. Survole ou clique un choix dans un menu ▾ pour le voir ici, même "
+                                    "ceux encore verrouillés 🔒.", fg=T["dim"])
+
+    def _preview(self, kind, item, hold=0):
+        """Montre un objet dans l'aperçu (sans l'équiper si on ne l'a pas encore). hold : durée en ms avant de revenir."""
+        self.pv.override = {kind: item}
+        lv = self.stt["level"] if self.stt else 1
+        lock = f"  ·  🔒 niveau {item[2]}" if lv < item[2] else ""
+        self.pv_info.configure(text=f"Aperçu : {PR.COSMETICS[kind][0]} · {item[1]}{lock}", fg=GOLD if lock else T["acc1"])
+        if kind == "pop":
+            self._pv_hits(4)
+        elif kind == "confetti":
+            self.pv.preview_shiny()
+        self._pv_tok += 1
+        if hold:
+            tok = self._pv_tok
+            self.frame.after(hold, lambda: tok == self._pv_tok and self._pv_clear())
+
+    def _pv_tick(self):
+        try:
+            if not self.frame.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        try:
+            if self.frame.winfo_ismapped():
+                import math
+                self._pv_t += 1
+                t = self._pv_t
+                lv = self.stt["level"] if self.stt else PR.cached_level(self.st)
+                cv, W = self.pv_hud, self.pv.W
+                cv.delete("all")
+                b = self.pv._eq("panel_border", lv)[3]
+                bc = PR.rainbow(t / 40) if b == "rainbow" else (PR.lerp(T["acc1"], "#ffffff", 0.5 + 0.5 * math.sin(t / 5))
+                                                                if b == "pulse" else (b or T["line"]))
+                ac = self.pv._eq("accent", lv)[3]
+                a1 = T["acc1"]
+                if ac == "rainbow":
+                    a1 = PR.rainbow(t / 60)
+                elif ac:
+                    a1 = PR.lerp(T["acc1"], "#ffffff", 0.35 * (0.5 + 0.5 * math.sin(t / 9)))
+                bb = self.pv._eq("bar_badge", lv)[3]
+                lab = bb.format(lv=lv, rank=PR.rank_of(lv)) if bb else "★"
+                cv.create_rectangle(1, 1, W - 1, 30, fill=T["bg"], outline=T["line"])                 # la barre du HUD
+                cv.create_rectangle(8, 7, 8 + 12 + 7 * len(lab), 24, fill=a1, outline="")
+                cv.create_text(14, 15, text=lab, anchor="w", fill=T.get("on_acc", "#000000"), font=(FONT_B, 9))
+                x = 30 + 7 * len(lab)
+                for word in ("Lancer", "Réglages"):
+                    cv.create_text(x, 15, text=word, anchor="w", fill=T["text"], font=(FONT, 8))
+                    x += 8 + 7 * len(word)
+                cv.create_rectangle(1, 38, W - 1, 73, fill=bc, outline="")                             # le grand panneau
+                cv.create_rectangle(4, 41, W - 4, 70, fill=T["bg"], outline="")
+                cv.create_text(12, 55, text="★ TRACKER SHINY", anchor="w", fill=a1, font=(FONT_B, 9))
+                cv.create_rectangle(W - 90, 50, W - 14, 60, fill=T["track"], outline="")
+                cv.create_rectangle(W - 90, 50, W - 90 + 76 * (0.5 + 0.5 * math.sin(t / 20)), 60, fill=a1, outline="")
+        except Exception:
+            pass
+        self.frame.after(150, self._pv_tick)
 
     # ------------------------------------------------------------------ réglages
     def _set(self, **kw):
@@ -82,11 +236,16 @@ class ProfilePage:
         lv = self.stt["level"] if self.stt else 1
         m = tk.Menu(self.frame, tearoff=0, bg=T["panel"], fg=T["text"], activebackground=T["row_hi"], activeforeground=T["acc1"])
         m.add_command(label="Automatique (le plus haut)", command=lambda: (self._set(title=None), self.refresh(force=True)))
+        locked = [t for t in PR.TITLES if lv < t[0]]
         for need, name in PR.TITLES:
             if lv >= need:
                 m.add_command(label=name, command=lambda n=name: (self._set(title=n), self.refresh(force=True)))
-            else:
+        if locked:
+            m.add_separator()
+            for need, name in locked[:4]:
                 m.add_command(label=f"🔒 {name}  (niveau {need})", state="disabled")
+            if len(locked) > 4:
+                m.add_command(label=f"… et {len(locked) - 4} autres titres à débloquer", state="disabled")
         b = self.b_title
         m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
 
@@ -135,7 +294,7 @@ class ProfilePage:
     # ------------------------------------------------------------------ affichage
     def refresh(self, force=False):
         stt = PR.stats(self.st)
-        sig = (stt["xp"], tuple(PR.settings(self.st)["showcase"]), PR.settings(self.st)["style"], PR.settings(self.st)["title"])
+        sig = (stt["xp"], stt["level"], tuple(PR.settings(self.st)["showcase"]), PR.settings(self.st)["style"], PR.settings(self.st)["title"])
         if not force and self.stt and sig == getattr(self, "_sig", None):
             return
         self._sig = sig
@@ -152,9 +311,17 @@ class ProfilePage:
             except Exception:
                 pass
         self.b_title.configure(text=p["title"] or f"{PR.title_for(stt['level'])} (auto)")
+        self._day_label()
+        try:                                             # un thème au-dessus du vrai niveau (ex. ancien mode test) repasse au thème de base
+            from ..ui.theme import CURRENT, theme_locked
+            if CURRENT.get("theme") and theme_locked(CURRENT["theme"]):
+                self._set_theme("neon")
+        except Exception:
+            pass
         self._draw_card()
         self._badges()
         self._styles()
+        self._hud_rewards()
         self._rewards()
         self._xp()
 
@@ -203,9 +370,51 @@ class ProfilePage:
             c.destroy()
         lv = self.stt["level"]
         cur = self._style()[0] if lv >= self._style()[2] else "nuit"
-        for i, (key, name, need, grad, frame, animated) in enumerate(PR.CARD_STYLES):
+        got = sum(1 for c in PR.CARD_STYLES if lv >= c[2])
+        name = next((c[1] for c in PR.CARD_STYLES if c[0] == cur), "Nuit")
+        Fold(self, self.sgrid, "styles", "Style de carte", f"{name}  ·  {got} / {len(PR.CARD_STYLES)} débloqués", self._styles_grid)
+
+    def _toggle_day(self):
+        from . import cardfx
+        import datetime
+        on = not cardfx.FAST_DAY["on"]
+        if on:                                           # repart de l'heure qu'il est vraiment
+            n = datetime.datetime.now()
+            cardfx.FAST_DAY["h0"] = n.hour + n.minute / 60 - self._t * 0.04
+        cardfx.FAST_DAY["on"] = on
+        self._day_label()
+
+    def _day_label(self):
+        from . import cardfx
+        on = cardfx.FAST_DAY["on"]
+        self.b_day.configure(text="⏸ Revenir à l'heure réelle" if on else "⏩ Journée accélérée")
+        self.b_day.set_active(on)
+
+    def _preview_style(self, key):
+        """Montre un style verrouillé sur la carte pendant 8 s (la page remonte en haut pour le voir)."""
+        self._style_pv = key
+        self._pv_style_tok = getattr(self, "_pv_style_tok", 0) + 1
+        tok = self._pv_style_tok
+        try:
+            self.sc.cv.yview_moveto(0)
+        except Exception:
+            pass
+        self._draw_card()
+
+        def back():
+            if tok == self._pv_style_tok:
+                self._style_pv = None
+                self._draw_card()
+        self.frame.after(8000, back)
+
+    def _styles_grid(self, box):
+        lv = self.stt["level"]
+        cur = self._style()[0] if lv >= self._style()[2] else "nuit"
+        shown = [c for c in PR.CARD_STYLES if lv >= c[2]]
+        shown += [c for c in PR.CARD_STYLES if lv < c[2]][:3]          # + les 3 prochains, pas les 50 à la fois
+        for i, (key, name, need, grad, frame, animated) in enumerate(shown):
             ok = lv >= need
-            cv = tk.Canvas(self.sgrid, width=96, height=52, bg=T["panel"], highlightthickness=2,
+            cv = tk.Canvas(box, width=96, height=52, bg=T["panel"], highlightthickness=2,
                            highlightbackground=T["acc1"] if key == cur else T["panel"], cursor="hand2" if ok else "")
             cv.grid(row=i // 6, column=i % 6, padx=3, pady=3)
             for y in range(0, 52, 4):
@@ -213,27 +422,148 @@ class ProfilePage:
             fc = PR.rainbow(0.1) if frame == "rainbow" else frame
             cv.create_rectangle(2, 2, 94, 50, outline=fc, width=2)
             cv.create_text(48, 20, text=name, fill="#ffffff" if ok else "#888888", font=(FONT_B, 9))
-            cv.create_text(48, 37, text=("✓ choisi" if key == cur else ("animé" if animated else "")) if ok else f"🔒 niveau {need}",
+            mot = PR.CARD_FX.get(key, ())
+            pk = mot[0][3:] if mot and str(mot[0]).startswith("pk:") else None
+            cv.create_text(48, 37, text=("✓ choisi" if key == cur else ("scène Pokémon" if pk else f"✨ {len(mot)} effets")) if ok
+                           else f"🔒 niveau {need} · aperçu",
                            fill=GOLD if key == cur else "#bbbbbb", font=(FONT, 7))
+            tip = PR.PK_SCENE_INFO.get(pk, "") + " · le ciel suit l'heure réelle" if pk else \
+                ", ".join(PR.CARD_MOTIF_NAMES.get(m, m) for m in mot)
+            cv.bind("<Enter>", lambda e, t=tip, n=name: self.pv_info.configure(text=f"Carte « {n} » : {t}", fg=T["acc1"]))
             if ok:
                 cv.bind("<Button-1>", lambda e, k=key: (self._set(style=k), self._styles()))
+            else:
+                cv.configure(cursor="hand2")
+                cv.bind("<Button-1>", lambda e, k=key: self._preview_style(k))
 
     def _rewards(self):
         for c in self.rew.winfo_children():
             c.destroy()
         lv = self.stt["level"]
-        tk.Label(self.rew, text="RÉCOMPENSES PAR NIVEAU", bg=T["panel"], fg=T["acc1"], font=(FONT_B, 12), anchor="w").pack(fill="x", padx=16, pady=(12, 6))
-        rows = PR.rewards()
-        nxt = [r for r in rows if r[0] > lv][:6]
-        done = [r for r in rows if r[0] <= lv][-4:]
-        for need, txt in done + nxt:
+        rows = PR.all_rewards()
+        got = sum(1 for r in rows if r[0] <= lv)
+        tk.Label(self.rew, text=f"RÉCOMPENSES  ·  {got} / {len(rows)}", bg=T["panel"], fg=T["acc1"], font=(FONT_B, 12),
+                 anchor="w").pack(fill="x", padx=16, pady=(12, 6))
+        nxt = [r for r in rows if r[0] > lv][:9]
+        done = [r for r in rows if r[0] <= lv][-3:]
+        for need, cat, txt in done + nxt:
             ok = lv >= need
             r = tk.Frame(self.rew, bg=T["panel"])
             r.pack(fill="x", padx=16, pady=1)
             tk.Label(r, text=f"Nv {need}", bg=T["panel"], fg=GOLD if ok else T["dim"], font=(FONT_B, 9), width=6, anchor="w").pack(side="left")
-            fit(tk.Label(r, text=("✓ " if ok else "🔒 ") + txt, bg=T["panel"], fg=T["text"] if ok else T["dim"], font=(FONT, 9),
-                         anchor="w"), wrap=False).pack(side="left", fill="x", expand=True)
+            fit(tk.Label(r, text=("✓ " if ok else "🔒 ") + f"{cat} : {txt}", bg=T["panel"], fg=T["text"] if ok else T["dim"],
+                         font=(FONT, 9), anchor="w"), wrap=False).pack(side="left", fill="x", expand=True)
         tk.Frame(self.rew, bg=T["panel"], height=10).pack()
+
+    def _hub(self):
+        import sys
+        ui = sys.modules.get(__name__.rsplit(".", 2)[0] + ".ui")
+        return getattr(ui, "_hub", None) if ui else None
+
+    def _hud_rewards(self):
+        for c in self.hud.winfo_children():
+            c.destroy()
+        lv = self.stt["level"]
+        try:
+            from ..ui.theme import REWARD_THEMES, THEMES, CURRENT
+        except Exception:
+            REWARD_THEMES, THEMES, CURRENT = (), {}, {}
+        if REWARD_THEMES:
+            got = sum(1 for _k, need in REWARD_THEMES if lv >= need)
+            cur = THEMES.get(CURRENT.get("theme"), {}).get("name", "")
+            Fold(self, self.hud, "themes", "🎨  Thèmes du HUD", f"{cur}  ·  {got} / {len(REWARD_THEMES)} débloqués",
+                 lambda box: self._themes_grid(box, lv, REWARD_THEMES, THEMES, CURRENT))
+        for gname, kinds in PR.COSMETIC_GROUPS:
+            n_ok = sum(1 for k in kinds for it in PR.COSMETICS[k][2] if lv >= it[2])
+            n_all = sum(len(PR.COSMETICS[k][2]) for k in kinds)
+            icon = {"Barre du HUD et tracker": "🖥", "Compteur": "⏱", "Animations et effets": "✨", "Écran shiny": "🎉"}.get(gname, "•")
+            Fold(self, self.hud, gname, f"{icon}  {gname}", f"{n_ok} / {n_all} débloqués",
+                 lambda box, ks=kinds: [self._kind_row(box, k, lv) for k in ks])
+
+    def _themes_grid(self, box, lv, REWARD_THEMES, THEMES, CURRENT):
+        shown = [x for x in REWARD_THEMES if lv >= x[1]] + [x for x in REWARD_THEMES if lv < x[1]][:3]
+        for i, (k, need) in enumerate(shown):
+            th = THEMES[k]
+            ok = lv >= need
+            on = CURRENT.get("theme") == k
+            cv = tk.Canvas(box, width=104, height=50, bg=th["bg"], highlightthickness=2,
+                           highlightbackground=T["acc1"] if on else th["line"], cursor="hand2" if ok else "")
+            cv.grid(row=i // 6, column=i % 6, padx=3, pady=3)
+            cv.create_rectangle(8, 34, 96, 39, fill=th["acc1"], outline="")
+            cv.create_rectangle(52, 34, 96, 39, fill=th["acc2"], outline="")
+            cv.create_text(52, 15, text=th["name"] if ok else f"🔒 Nv {need}", fill=th["text"] if ok else "#9ca3af", font=(FONT_B, 8))
+            cv.create_text(52, 26, text="✓ équipé" if on else (th["name"] if not ok else ""), fill=th["dim"], font=(FONT, 7))
+            if ok:
+                cv.bind("<Button-1>", lambda e, k=k: self._set_theme(k))
+
+    def _kind_row(self, box, kind, lv):
+        """Une ligne par récompense : nom, description, et un menu déroulant ▾ avec tout ce qui est débloqué (+ les prochains)."""
+        title, desc, items = PR.COSMETICS[kind]
+        cur = PR.equipped(self.st, kind, lv)
+        got = sum(1 for it in items if lv >= it[2])
+        r = tk.Frame(box, bg=T["panel"])
+        r.pack(fill="x", pady=3)
+        left = tk.Frame(r, bg=T["panel"])
+        left.pack(side="left", fill="x", expand=True)
+        tk.Label(left, text=title, bg=T["panel"], fg=T["text"], font=(FONT_B, 10), anchor="w").pack(fill="x")
+        fit(tk.Label(left, text=f"{desc}  ·  {got}/{len(items)}", bg=T["panel"], fg=T["dim"], font=(FONT, 8), anchor="w"),
+            wrap=False).pack(fill="x")
+        nxt = next((it for it in items if lv < it[2]), None)
+        tk.Label(r, text=f"prochain : Nv {nxt[2]}" if nxt else "tout débloqué ✓", bg=T["panel"], fg=T["faint"], font=(FONT, 8),
+                 width=17, anchor="e").pack(side="right", padx=(6, 0))
+        b = Button(r, f"{cur[1]}  ▾", small=True, width=22)
+        b.command = lambda k=kind, bb=b: self._kind_menu(k, bb)
+        b.pack(side="right")
+
+    def _kind_menu(self, kind, b):
+        lv = self.stt["level"]
+        items = PR.COSMETICS[kind][2]
+        cur = PR.equipped(self.st, kind, lv)[0]
+        m = tk.Menu(self.frame, tearoff=0, bg=T["panel"], fg=T["text"], activebackground=T["row_hi"], activeforeground=T["acc1"])
+        rows = {}
+        ok = [it for it in items if lv >= it[2]]
+        for it in ok:
+            m.add_command(label=("✓  " if it[0] == cur else "     ") + it[1], command=lambda k=it[0]: self._equip(kind, k))
+            rows[m.index("end")] = it
+        locked = [it for it in items if lv < it[2]]
+        if locked:
+            m.add_separator()
+            for it in locked[:4]:
+                m.add_command(label=f"🔒  {it[1]}  ·  niveau {it[2]}   (aperçu)", foreground=T["faint"],
+                              command=lambda i=it: self._preview(kind, i, hold=8000))
+                rows[m.index("end")] = it
+            if len(locked) > 4:
+                m.add_command(label=f"     … et {len(locked) - 4} autres à débloquer", state="disabled")
+
+        def hover(_e=None):
+            try:
+                i = m.index("active")
+            except tk.TclError:
+                i = None
+            it = rows.get(i)
+            if it is not None and kind not in ("pop", "confetti"):     # ceux-là se rejouent au clic, pas au survol
+                self._preview(kind, it)
+        m.bind("<<MenuSelect>>", hover)
+        m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+
+    def _equip(self, kind, key):
+        PR.equip(self.st, kind, key)
+        it = next((i for i in PR.COSMETICS[kind][2] if i[0] == key), None)
+        if it:
+            self._preview(kind, it, hold=6000)
+        self._hud_rewards()
+        hub = self._hub()
+        if hub is not None:
+            hub._ver += 1                                # la barre se redessine (puce ★, couleurs)
+
+    def _set_theme(self, k):
+        hub = self._hub()
+        if hub is not None:
+            hub.set_theme(k)
+        else:
+            from ..ui.theme import apply_theme
+            apply_theme(k)
+        self._hud_rewards()
 
     def _xp(self):
         for c in self.xpc.winfo_children():
@@ -246,13 +576,16 @@ class ProfilePage:
             tk.Label(r, text=f"{PR.fmt_big(v)} XP", bg=T["panel"], fg=GOLD if v else T["dim"], font=(FONT_B, 9)).pack(side="right")
         tk.Label(self.xpc, text=f"Total : {PR.fmt_big(self.stt['xp'])} XP", bg=T["panel"], fg=T["text"], font=(FONT_B, 10),
                  anchor="w").pack(fill="x", padx=16, pady=(6, 2))
-        fit(tk.Label(self.xpc, text="Gagne de l'XP en chassant : shinies (500), phases (300), nouvelles espèces (150), herbes rares "
-                                    "(+150), coups de chance (+250), rencontres, œufs et temps de chasse.", bg=T["panel"], fg=T["dim"],
+        fit(tk.Label(self.xpc, text="Équilibrée selon la méthode : chasser rapporte environ 150 XP par heure, que ce soit en herbes rares, "
+                                    "en promenade ou en Breed. Un shiny vaut 300 + 150 XP par heure de chasse qu'il demande en moyenne "
+                                    "(un shiny d'œuf vaut donc bien plus qu'un shiny d'herbe rare). + 200 par nouvelle espèce, "
+                                    "+ 400 pour un coup de chance ou une longue persévérance. Niveau 1000 : environ 2 mois à ton rythme.", bg=T["panel"], fg=T["dim"],
                      font=(FONT, 8), anchor="w")).pack(fill="x", padx=16, pady=(0, 12))
 
     # ------------------------------------------------------------------ la carte (dessinée)
     def _style(self):
-        key = PR.settings(self.st)["style"]
+        pv = getattr(self, "_style_pv", None)            # aperçu d'un style encore verrouillé (8 s)
+        key = pv if pv else PR.settings(self.st)["style"]
         return next((c for c in PR.CARD_STYLES if c[0] == key), PR.CARD_STYLES[0])
 
     def _draw_card(self):
@@ -261,15 +594,25 @@ class ProfilePage:
         cv = self.cv
         W = max(400, cv.winfo_width())
         H = CARD_H
+        old = getattr(self, "_scene", None)
+        if old is not None:
+            old.destroy()                                # arrête les Pokémon animés de l'ancienne scène
+        if self._anim is not None:
+            self._anim.fr, self._anim.sid = [], None
         cv.delete("all")
         key, name, need, grad, frame, animated = self._style()
-        if self.stt["level"] < need:
+        if self.stt["level"] < need and not getattr(self, "_style_pv", None):
             key, name, need, grad, frame, animated = PR.CARD_STYLES[0]
+        if key.startswith("pk_"):
+            H = 310                                    # scène Pokémon : la carte s'agrandit, le décor vit sous les infos
+        if int(cv.cget("height")) != H:
+            cv.configure(height=H)
         for y in range(0, H, 3):
-            cv.create_rectangle(0, y, W, y + 3, fill=PR.lerp(grad[0], grad[1], y / H), outline="")
-        for i in range(14):                                    # petites étoiles en fond
-            x, y = (i * 137 + 40) % (W - 20) + 10, (i * 71 + 20) % (H - 20) + 10
-            cv.create_text(x, y, text="✦", fill=PR.lerp(grad[0], "#ffffff", 0.18), font=(FONT, 8 + i % 3 * 3), tags="star")
+            cv.create_rectangle(0, y, W, y + 3, fill=PR.lerp(grad[0], grad[1], y / H), outline="", tags="grad")
+        from .cardfx import CardScene                          # scène animée du style (vagues, braises, galaxie, éclairs...)
+        PR._fill_gaps()
+        self._scene = CardScene(cv, W, H, PR.CARD_FX.get(key, ("etoiles",)), grad, frame, images=self.w.img)
+        self._scene.step(self._t)
         fc = PR.rainbow(0) if frame == "rainbow" else frame
         cv.create_rectangle(3, 3, W - 3, H - 3, outline=fc, width=3, tags="frame")
         p = PR.settings(self.st)
@@ -283,25 +626,33 @@ class ProfilePage:
             self._anim.set(av)
         else:
             cv.create_text(109, 115, text="?", fill="#ffffff", font=(FONT_B, 40))
+        def txt(x, y, **kw):                                   # texte avec une ombre : lisible sur n'importe quel décor
+            if kw.get("fill") not in (None, "#1b170d"):
+                sh = dict(kw)
+                sh["fill"] = "#000000"
+                sh.pop("tags", None)
+                cv.create_text(x + 1, y + 1, **sh)
+            return cv.create_text(x, y, **kw)
+
         x0 = 220
-        cv.create_text(x0, 44, text=(p["pseudo"] or "Chasseur").upper(), anchor="w", fill="#ffffff", font=(FONT_B, 22))
+        txt(x0, 44, text=(p["pseudo"] or "Chasseur").upper(), anchor="w", fill="#ffffff", font=(FONT_B, 22))
         tcol = GOLD if frame == "rainbow" else PR.lerp(fc, "#ffffff", 0.45)       # toujours lisible, même avec un cadre sombre
-        cv.create_text(x0, 76, text=p["title"] or PR.title_for(stt["level"]), anchor="w", fill=tcol, font=(FONT_B, 12), tags="title")
+        txt(x0, 76, text=p["title"] or PR.title_for(stt["level"]), anchor="w", fill=tcol, font=(FONT_B, 12), tags="title")
         # niveau
-        cv.create_text(W - 30, 40, text="NIVEAU", anchor="e", fill="#dddddd", font=(FONT_B, 9))
-        cv.create_text(W - 30, 72, text=str(stt["level"]), anchor="e", fill="#ffffff", font=(FONT_B, 30))
+        txt(W - 30, 40, text=f"SAISON {PR.SEASON} · NIVEAU", anchor="e", fill="#dddddd", font=(FONT_B, 9))
+        txt(W - 30, 72, text=str(stt["level"]), anchor="e", fill="#ffffff", font=(FONT_B, 30))
         bw = W - 30 - x0
         cv.create_rectangle(x0, 102, x0 + bw, 112, fill=PR.lerp(grad[1], "#000000", 0.3), outline="")
         frac = 1.0 if stt["level"] >= PR.MAX_LEVEL else stt["xp_in"] / max(1, stt["xp_need"])
         cv.create_rectangle(x0, 102, x0 + bw * frac, 112, fill=tcol, outline="", tags="xpbar")
-        cv.create_text(x0, 124, text=PR.level_progress_text(stt), anchor="w", fill="#dddddd", font=(FONT, 9))
+        txt(x0, 124, text=PR.level_progress_text(stt), anchor="w", fill="#dddddd", font=(FONT, 9))
         # stats
         items = (("★", PR.fmt_big(stt["shinies"]), "shinies"), ("▦", PR.fmt_big(stt["species"]), "espèces"),
                  ("∞", PR.fmt_big(stt["encounters"]), "rencontres"), ("◷", PR.fmt_big(stt["hours"]), "heures"))
         sx = x0
         for ic, v, lab in items:
-            cv.create_text(sx, 154, text=f"{ic} {v}", anchor="w", fill="#ffffff", font=(FONT_B, 12))
-            cv.create_text(sx, 172, text=lab, anchor="w", fill="#cccccc", font=(FONT, 8))
+            txt(sx, 154, text=f"{ic} {v}", anchor="w", fill="#ffffff", font=(FONT_B, 12))
+            txt(sx, 172, text=lab, anchor="w", fill="#cccccc", font=(FONT, 8))
             sx += max(110, bw // 4)
         # badges mis en avant
         sel = [b for b in self._badge_list() if b[0] in p["showcase"] and b[4] >= 0][:PR.showcase_slots(stt["level"])]
@@ -309,34 +660,39 @@ class ProfilePage:
         for key_, name_, icon, _d, tier, *_r in sel:
             col = PR.TIER_COLORS[min(tier, 3)]
             cv.create_oval(bx, 186, bx + 30, 216, fill=col, outline="#ffffff", width=1)
-            cv.create_text(bx + 15, 201, text=icon, fill="#1b170d", font=(FONT_B, 12))
+            txt(bx + 15, 201, text=icon, fill="#1b170d", font=(FONT_B, 12))
             bx += 38
         if not sel:
-            cv.create_text(x0, 201, text="Mets tes plus beaux badges en avant (clic sur un badge plus bas)", anchor="w", fill="#bbbbbb",
+            txt(x0, 201, text="Mets tes plus beaux badges en avant (clic sur un badge plus bas)", anchor="w", fill="#bbbbbb",
                            font=(FONT, 8))
         self._frame_c = fc
 
     def _anim_tick(self):
-        """Styles animés : cadre arc-en-ciel qui tourne, étoiles qui scintillent."""
+        """Carte animée : la scène du style (vagues, braises, galaxie...), cadre arc-en-ciel qui tourne ou qui pulse."""
         try:
             if not self.frame.winfo_exists():
                 return
         except tk.TclError:
             return
         try:
-            if self.frame.winfo_ismapped() and self.stt:
+            if self.frame.winfo_ismapped() and self.stt and self.cv.winfo_ismapped():
+                self._t += 1
+                sc = getattr(self, "_scene", None)
+                if sc is not None:
+                    sc.step(self._t)
+                    if self._t % 8 == 0 and hasattr(sc, "hour"):
+                        from .cardfx import time_label
+                        h = sc.hour(self._t)
+                        self.l_hour.configure(text=f"{int(h):02d} h {int(h % 1 * 60):02d} · {time_label(h)}"
+                                                   " · les scènes Pokémon suivent l'heure (jour, coucher de soleil, nuit)")
                 key, name, need, grad, frame, animated = self._style()
-                if animated and self.stt["level"] >= need:
-                    self._t += 1
-                    if frame == "rainbow":
-                        c = PR.rainbow(self._t / 90)
-                        self.cv.itemconfigure("frame", outline=c)
-                        self.cv.itemconfigure("ring", outline=c)
-                    else:
-                        k = 0.5 + 0.5 * __import__("math").sin(self._t / 12)
-                        self.cv.itemconfigure("frame", outline=PR.lerp(frame, "#ffffff", 0.35 * k))
-                    tw = 0.12 + 0.18 * (0.5 + 0.5 * __import__("math").sin(self._t / 7))
-                    self.cv.itemconfigure("star", fill=PR.lerp(grad[0], "#ffffff", tw))
+                if frame == "rainbow":
+                    c = PR.rainbow(self._t / 90)
+                    self.cv.itemconfigure("frame", outline=c)
+                    self.cv.itemconfigure("ring", outline=c)
+                else:
+                    k = 0.5 + 0.5 * __import__("math").sin(self._t / 12)
+                    self.cv.itemconfigure("frame", outline=PR.lerp(frame, "#ffffff", 0.35 * k))
         except tk.TclError:
             pass
         self.frame.after(60, self._anim_tick)

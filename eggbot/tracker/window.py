@@ -201,6 +201,8 @@ class TrackerWindow:
         self.hwnd = no_focus(self.top)                   # comme le HUD : jamais de focus volé au jeu
         self.show_panel()
         self.top.after(200, self._tick)
+        self._fx_t, self._accent_on = 0, False
+        self.top.after(150, self._fx)
 
     # ------------------------------------------------------------------ focus clavier (champs de recherche)
     def typing(self, entry, hwnd=None):
@@ -387,11 +389,24 @@ class TrackerWindow:
         self.compact.frame.pack(fill="both", expand=True)
         self._geom = None
         self.compact.refresh()
+        # Windows dessine parfois le sprite avec un carré noir au tout premier affichage du compteur (canvas pas encore à sa taille) :
+        # on refait l'affichage une fois le compteur posé (ce que faisait « Menu » puis « Compteur » à la main).
+        self.top.after(350, self._repaint_compact)
+        self.top.after(1200, self._repaint_compact)
+
+    def _repaint_compact(self):
+        try:
+            if self.compact_on and self.compact.frame.winfo_exists():
+                self.compact.frame.pack_forget()
+                self.compact.frame.pack(fill="both", expand=True)
+                self.compact.anim.redraw()
+        except tk.TclError:
+            pass
 
     def to_full(self):
         self.compact_on = False
         self.compact.frame.pack_forget()
-        self.full.pack(fill="both", expand=True, padx=1, pady=1)
+        self.full.pack(fill="both", expand=True, padx=2, pady=2)
         self._geom = None
         self.b_counter.pack_forget()
         if self.st.running:
@@ -410,6 +425,12 @@ class TrackerWindow:
             elif not self.st.active and self.compact_on:     # seulement quand la chasse est terminée (■), pas en pause ni après un shiny
                 self.to_full()
             self._level_check()
+            from ..ui.theme import CURRENT as _TH
+            if getattr(self, "_theme0", None) is None:
+                self._theme0 = _TH.get("theme")
+            elif _TH.get("theme") != self._theme0:          # thème du HUD changé : le tracker se reconstruit à ses couleurs
+                self._rebuild()
+                return
             cel = getattr(self.st, "celebrate", None)
             if cel is not None:
                 self.st.celebrate = None
@@ -442,34 +463,108 @@ class TrackerWindow:
             txt += f"   ·   Synchro Shiny Tracker : {time.strftime('%H:%M', time.localtime(stt['seen']))}"
         self.status.configure(text=txt, fg=T["faint"])
 
-    def _level_check(self):
-        """Profil de chasseur : un niveau gagné -> petite annonce avec confettis (vérifié quand quelque chose a changé)."""
-        if self.st.ver == getattr(self, "_lv_ver", None) or time.time() - getattr(self, "_lv_t", 0) < 3:
+    def _fx(self):
+        """Récompenses du profil de chasseur : bordure du panneau (or, néon qui pulse, arc-en-ciel) et couleurs d'accent de TOUT le
+        HUD (thème qui respire, arc-en-ciel qui défile). Revient aux couleurs du thème dès qu'on les retire."""
+        try:
+            if not self.top.winfo_exists():
+                return
+        except tk.TclError:
             return
-        self._lv_ver, self._lv_t = self.st.ver, time.time()
+        try:
+            import math
+            from . import profile as PR
+            self._fx_t += 1
+            t = self._fx_t
+            lv = PR.cached_level(self.st)
+            b = PR.equipped(self.st, "panel_border", lv)[3]
+            if b == "rainbow":
+                col = PR.rainbow(t / 40)
+            elif b == "pulse":
+                col = PR.lerp(T["acc1"], "#ffffff", 0.5 + 0.5 * math.sin(t / 5))
+            else:
+                col = b or T["line"]
+            if not self.compact_on:
+                self.top.configure(bg=col)
+            ac = PR.equipped(self.st, "accent", lv)[3]
+            from ..ui.theme import THEMES, CURRENT
+            base = THEMES.get(CURRENT.get("theme") or "neon", THEMES["neon"])
+            if ac:
+                if ac == "rainbow":
+                    T["acc1"], T["acc2"] = PR.rainbow(t / 60), PR.rainbow(t / 60 + 0.3)
+                else:
+                    k = 0.5 + 0.5 * math.sin(t / 9)
+                    T["acc1"] = PR.lerp(base["acc1"], "#ffffff", 0.35 * k)
+                    T["acc2"] = PR.lerp(base["acc2"], base["acc1"], 0.5 * k)
+                self._accent_on = True
+                if t % 3 == 0:
+                    self._bump_hud()
+            elif self._accent_on:                           # retiré : les vraies couleurs du thème reviennent
+                T["acc1"], T["acc2"] = base["acc1"], base["acc2"]
+                self._accent_on = False
+                self._bump_hud()
+        except Exception:
+            pass
+        self.top.after(150, self._fx)
+
+    def _rebuild(self):
+        root, st, compact, tab, vis = self.root, self.st, self.compact_on, self.tab, self.visible
+        try:
+            self.top.destroy()
+        except tk.TclError:
+            pass
+        w = TrackerWindow(root, st, full=not compact)
+        _win["w"] = w
+        if tab and not compact:
+            w.show(tab)
+        if not vis:
+            w.hide()
+
+    def _level_check(self):
+        """Profil de chasseur : PAS d'annonce à chaque niveau pendant une chasse (les premiers niveaux tomberaient toutes les minutes).
+        Pendant que la chasse tourne on accumule ; dès qu'elle s'arrête (pause, fin, shiny...) ou hors chasse : UN résumé
+        « +X XP, niveau A -> B, N récompenses débloquées »."""
+        if time.time() - getattr(self, "_lv_t", 0) < 3 and self.st.running == getattr(self, "_lv_run", None):
+            return
+        if getattr(self, "_lv_run", False) and not self.st.running:
+            self._lv_was_run = True                             # la chasse vient de s'arrêter : résumé tout de suite
+        self._lv_t, self._lv_run = time.time(), self.st.running
         try:
             from . import profile as PR
             p = PR.settings(self.st)
-            lv = PR.stats(self.st)["level"]
+            stt = PR.stats(self.st)
+            lv, xp = stt.get("real_level", stt["level"]), stt["xp"]   # le mode test ne déclenche pas de résumé
             if not p.get("seen_level"):
-                p["seen_level"] = lv                      # premier lancement : pas d'annonce pour les niveaux déjà là
+                p["seen_level"], p["seen_xp"] = lv, xp           # premier lancement : rien à annoncer
                 self.st.touch(True)
-            elif lv > p["seen_level"]:
-                old, p["seen_level"] = p["seen_level"], lv
-                self.st.touch(True)
-                from .celebrate import LevelUp
-                LevelUp(self, old, lv)
+                return
+            if p.get("seen_xp") is None:
+                p["seen_xp"] = PR.xp_for(p["seen_level"])
+            if lv != getattr(self, "_lv_last", None):          # le niveau bouge encore : on attend qu'il se calme
+                self._lv_last, self._lv_since = lv, time.time()
+            if self.st.running or lv <= p["seen_level"]:
+                return                                          # la chasse tourne : le résumé viendra à la fin de la run
+            if time.time() - getattr(self, "_lv_since", 0) < 60 and not getattr(self, "_lv_was_run", False):
+                return                                          # hors chasse (Breed, sauvegarde...) : résumé après 1 min sans nouveau niveau
+            self._lv_was_run = False
+            old, gained = p["seen_level"], xp - int(p["seen_xp"])
+            p["seen_level"], p["seen_xp"] = lv, xp
+            self.st.touch(True)
+            from .celebrate import LevelUp
+            LevelUp(self, old, lv, gained)
         except Exception:
             pass
 
     def celebrate(self, entry):
-        """Écran « Shiny trouvé ! » par-dessus le compteur (sprite, confettis, musique). Le compteur reste là derrière."""
+        """Écran « Shiny trouvé ! » DANS le compteur (sprite, confettis, musique) : il remplace le compteur le temps de l'annonce."""
         try:
-            from .celebrate import Celebration
             old = getattr(self, "_cel", None)
             if old is not None:
                 old.close()
-            self._cel = Celebration(self, entry)
+            if not self.compact_on:                         # l'écran shiny s'affiche DANS le compteur (plus de fenêtre au milieu)
+                self.to_compact()
+            self.show_panel()
+            self._cel = self.compact.show_shiny(entry)
         except Exception as e:
             self.status.configure(text=f"(écran shiny : {e!r})", fg=T["red"])
 

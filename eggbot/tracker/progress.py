@@ -424,24 +424,27 @@ class Store:
             return entry
 
     def import_save(self, found) -> list:
-        """Shinies lus dans la sauvegarde du jeu ([(pid, espèce)]) : chaque Pokémon n'est ajouté qu'une fois. Retourne les espèces
-        nouvellement ajoutées au shiny dex."""
+        """Shinies lus dans la sauvegarde du jeu ([(pid, espèce)]). Un même Pokémon (même PID) compte une fois PAR ESPÈCE : s'il évolue
+        (Gobou shiny -> Flobio shiny), la nouvelle espèce entre aussi dans le shiny dex. Les espèces retirées à la main ne reviennent pas.
+        Retourne les espèces nouvellement ajoutées au shiny dex."""
         new = []
         with self.lock:
-            seen = set(self.s.setdefault("save_pids", []))
+            seen = set(self.s.setdefault("save_seen", []))          # « pid:espèce » déjà traités
             for pid, sid in found:
-                if pid in seen:
+                key = f"{pid}:{sid}"
+                if key in seen:
                     continue
-                seen.add(pid)
-                if sid not in self.s["dex"] and sid not in new:
-                    new.append(sid)
-                if sid in self.s["dex"] and "jeu" in self.s["dex"][sid].get("sources", []):
+                seen.add(key)
+                if sid in self.s["dex_hidden"]:
                     continue
                 if sid not in self.s["dex"]:
+                    if sid not in new:
+                        new.append(sid)
                     self.add_dex(sid, source="jeu")
-                else:
-                    self.s["dex"][sid].setdefault("sources", []).append("jeu")
-            self.s["save_pids"] = sorted(seen)
+                elif "jeu" not in self.s["dex"][sid].setdefault("sources", []):
+                    self.s["dex"][sid]["sources"].append("jeu")
+            self.s["save_seen"] = sorted(seen)
+            self.s.pop("save_pids", None)                          # ancien format (par PID seul : ratait les évolutions)
             self.touch(True)
         return new
 

@@ -52,7 +52,13 @@ class SettingsPage:
         fit(tk.Label(c, text="Clique sur un son pour l'écouter et le choisir. Il joue avec l'écran « Shiny trouvé ! ».", bg=T["panel"],
                      fg=T["dim"], font=(FONT, 9), anchor="w")).pack(fill="x", padx=16, pady=(0, 8))
         self.sbtn = {}
-        for fam, title in (("grave", "Doux et graves"),):
+        try:
+            from . import profile as _PR
+            lv = _PR.cached_level(self.st)
+        except Exception:
+            lv = 1
+        self._lv = lv
+        for fam, title in (("grave", "Doux et graves"), ("recompense", "Récompenses du profil de chasseur")):
             section(c, title.upper(), bg=T["panel"]).pack(fill="x", padx=16, pady=(4, 2))
             row = tk.Frame(c, bg=T["panel"])
             row.pack(fill="x", padx=16)
@@ -60,9 +66,18 @@ class SettingsPage:
             for key, name, f in sound.SOUNDS:
                 if f != fam:
                     continue
+                need = sound.REWARD_LEVEL.get(key, 0)
+                if need > lv:                                    # son récompense pas encore débloqué
+                    b = Button(row, f"🔒 {name} · Nv {need}", small=True,      # clic = écouter (sans le choisir)
+                               command=lambda k=key: sound.play(k, sound.settings(self.st)["volume"], force=True))
+                    b.configure(fg=T["faint"])
+                    b.grid(row=i // 5, column=i % 5, sticky="ew", padx=(0, 4), pady=2)
+                    row.columnconfigure(i % 5, weight=1, uniform="s")
+                    i += 1
+                    continue
                 b = Button(row, name, small=True, command=lambda k=key: self._pick(k))
-                b.grid(row=i // 6, column=i % 6, sticky="ew", padx=(0, 4), pady=2)
-                row.columnconfigure(i % 6, weight=1, uniform="s")
+                b.grid(row=i // 5, column=i % 5, sticky="ew", padx=(0, 4), pady=2)
+                row.columnconfigure(i % 5, weight=1, uniform="s")
                 self.sbtn[key] = b
                 i += 1
         other = tk.Frame(c, bg=T["panel"])

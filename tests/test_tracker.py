@@ -215,6 +215,8 @@ check(found == [(shiny_pid, "LARVITAR")], f"sauvegarde : le shiny est trouvé, p
 s8 = Store(os.path.join(tmp, "t8.json"), st_dir=os.path.join(tmp, "nost8"))
 check(s8.import_save(found) == ["LARVITAR"] and s8.import_save(found) == [] and s8.dex()["LARVITAR"]["n"] == 1,
       "sauvegarde relue : chaque Pokémon compté une seule fois")
+check(s8.import_save([(shiny_pid, "PUPITAR")]) == ["PUPITAR"] and s8.import_save([(shiny_pid, "PUPITAR")]) == [],
+      "sauvegarde relue : un shiny qui a évolué ajoute sa nouvelle espèce au shiny dex (Gobou -> Flobio)")
 from eggbot.tracker import boxes as BX
 bp = BX.decode(_pk4(shiny_pid, 246, tid, sid_))
 check(bp and bp["sid"] == "LARVITAR" and bp["shiny"] and bp["level"] >= 1 and len(bp["stats"]) == 6, "boîtes PC : Pokémon décodé (espèce, shiny, stats)")
@@ -225,7 +227,7 @@ from eggbot.tracker import profile as PRF
 check(PRF.level_of(0)[0] == 1 and PRF.level_of(PRF.xp_for(10))[0] == 10 and PRF.level_of(10 ** 9)[0] == PRF.MAX_LEVEL,
       "profil : courbe des niveaux (1 -> 100)")
 ps = PRF.stats(s7)
-check(ps["shinies"] >= 1 and ps["xp"] > 0 and ps["level"] >= 1, f"profil : XP calculée sur l'historique ({ps['xp']} XP, niveau {ps['level']})")
+check(ps["shinies"] >= 1 and ps["xp_raw"] > 0 and ps["xp"] == 0 and ps["level"] == 1, f"profil : saison 1, on repart du niveau 1 ({ps['xp_raw']} XP d'avant non comptés)")
 bdg = {b[0]: b for b in PRF.badges(ps)}
 check(bdg["first"][4] >= 0 and bdg["collect"][4] == -1, "profil : badge « Premier éclat » obtenu, « Collectionneur » pas encore")
 check(PRF.title_for(1) == "Débutant" and PRF.title_for(100) == "Champion chromatique" and len(PRF.unlocked_styles(1)) == 1,
