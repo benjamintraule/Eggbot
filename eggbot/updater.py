@@ -138,6 +138,12 @@ def script_text(src: str, dst: str, exe_name: str = "EggBot.exe", cleanup: str =
         f'set "LOG={dst}\\update.log"',
         'echo Mise a jour %DATE% %TIME% > "%LOG%"',
         "ping -n 4 127.0.0.1 >nul",
+        # un AUTRE EggBot encore ouvert (2e fenêtre, EggBot_Console.exe...) verrouille les fichiers : on le ferme, sinon la copie échoue
+        # et l'ancienne version se relance en reproposant la mise à jour à chaque fois
+        'taskkill /F /IM "EggBot.exe" >nul 2>&1',
+        'taskkill /F /IM "EggBot_Console.exe" >nul 2>&1',
+        *([f'taskkill /F /IM "{exe_name}" >nul 2>&1'] if exe_name not in ("EggBot.exe", "EggBot_Console.exe") else []),
+        "ping -n 3 127.0.0.1 >nul",
         f'robocopy "{src}" "{dst}" /E /R:60 /W:1 /NFL /NDL /NJH /NJS /XF {xf} /XD {xd} >> "%LOG%" 2>&1',
         "if errorlevel 8 (",
         '    echo ECHEC de la copie >> "%LOG%"',

@@ -225,17 +225,39 @@ def hide_console_later() -> None:
         RUNTIME["console"] = False
 
 
+_INSTANCE = {}
+
+
+def already_running() -> bool:
+    """Un seul EggBot à la fois : deux bots ouverts se gênent (deux HUD superposés, deux fois les touches) et verrouillent les fichiers,
+    ce qui empêchait la mise à jour automatique. Verrou Windows (mutex) libéré tout seul à la fermeture du bot."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.restype = wintypes.HANDLE
+        k32.CreateMutexW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR)
+        h = k32.CreateMutexW(None, False, "Local\\EggBot_une_seule_instance")
+        _INSTANCE["h"] = h                                       # gardé ouvert tant que le bot tourne
+        return bool(h) and ctypes.get_last_error() == 183        # ERROR_ALREADY_EXISTS
+    except Exception:
+        return False
+
+
 def main() -> None:
     utility = any(f in sys.argv for f in UTILITY_FLAGS)
+    if not utility and already_running():
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(0, "EggBot est déjà ouvert.\n\nUn seul EggBot peut tourner à la fois : utilise celui qui est "
+                                                "déjà lancé (F9 ramène son HUD s'il est hors de l'écran).", "EggBot", 0x40 | 0x40000)
+        except Exception:
+            pass
+        return
     if not utility:
         register_pause_hotkey()      # touche PAUSE_KEY (F7 par défaut) : pause / reprise
-        try:                         # tracker shiny : compteur de rencontres en fond (journal du jeu) + synchro Shiny Tracker
-            from eggbot import tracker
-            tracker.start()
-            import atexit
-            atexit.register(lambda: tracker.store().flush(force=True))
-        except Exception as _e:
-            log(f"Tracker : démarrage impossible ({_e!r})")
         try:
             from eggbot import __version__
             log(f"EggBot {__version__}")
