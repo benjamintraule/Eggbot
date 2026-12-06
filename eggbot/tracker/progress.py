@@ -429,6 +429,7 @@ class Store:
         Retourne les espèces nouvellement ajoutées au shiny dex."""
         new = []
         with self.lock:
+            self.s["save_count"] = len(found)                       # nombre total de shinies possédés (équipe + boîtes)
             seen = set(self.s.setdefault("save_seen", []))          # « pid:espèce » déjà traités
             for pid, sid in found:
                 key = f"{pid}:{sid}"
@@ -444,7 +445,7 @@ class Store:
                 elif "jeu" not in self.s["dex"][sid].setdefault("sources", []):
                     self.s["dex"][sid]["sources"].append("jeu")
             self.s["save_seen"] = sorted(seen)
-            self.s.pop("save_pids", None)                          # ancien format (par PID seul : ratait les évolutions)
+            # (l'ancien "save_pids", par PID seul, est gardé tel quel : il sert encore à compter les shinies échangés avant la mise à jour)
             self.touch(True)
         return new
 

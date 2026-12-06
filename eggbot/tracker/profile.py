@@ -231,6 +231,41 @@ def METHODS_NAME(m):
         return m or ""
 
 
+def _root(sid):
+    """Le premier Pokémon de la famille d'évolution (Flobio -> Gobou)."""
+    seen = set()
+    while sid and sid not in seen:
+        seen.add(sid)
+        try:
+            up = (data.evolves_from(sid) or (None,))[0]
+        except Exception:
+            up = None
+        if not up:
+            break
+        sid = up
+    return sid
+
+
+def total_shinies(st, hist=None) -> int:
+    """Tous les shinies que tu as eus, même échangés ou relâchés depuis : chaque Pokémon shiny vu au moins une fois dans la sauvegarde
+    (attrapé, éclos, reçu en échange...) + les shinies de tes chasses qu'on n'y a jamais vus (échangés avant que le tracker lise la
+    sauvegarde). Comparé par famille d'évolution, pour qu'un shiny qui a évolué ne compte pas deux fois. Ne sert qu'à l'affichage :
+    l'XP reste calculée sur les chasses et le breed."""
+    import collections
+    s = st.s
+    if hist is None:
+        hist = _dedupe(st.history())
+    pids = {}
+    for k in s.get("save_seen") or []:
+        pid, _, sid = str(k).partition(":")
+        pids.setdefault(pid, sid)
+    legacy = {str(p) for p in (s.get("save_pids") or [])} - set(pids)
+    known = collections.Counter(_root(sid) for sid in pids.values())
+    hunted = collections.Counter(_root(r.get("target")) for r in hist if r.get("target"))
+    extra = sum(max(0, n - known.get(f, 0)) for f, n in hunted.items())
+    return len(pids) + len(legacy) + max(0, extra - len(legacy))
+
+
 def stats(st) -> dict:
     _fill_gaps()
     """Tout ce qui compte pour le profil, calculé depuis le tracker."""
@@ -255,7 +290,7 @@ def stats(st) -> dict:
     secs = sum(int(r.get("secs") or 0) for r in hist) + sum(int(r.get("secs") or 0) for r in st.paused()) + int(st.hunt.get("secs") or 0)
     eggs = int(s["world"].get("eggs") or 0)
     egg_sh = sum(1 for r in hist if (r.get("method") or "").lower().startswith(("masuda", "œufs", "oeufs")))
-    out = {"shinies": len(shinies), "phases": len(phases), "species": len(dex), "rare": len(rare), "lucky": lucky, "grit": grit,
+    out = {"shinies": max(total_shinies(st, hist), len(shinies)), "hunt_shinies": len(shinies), "phases": len(phases), "species": len(dex), "rare": len(rare), "lucky": lucky, "grit": grit,
            "lucky_half": luckh, "encounters": enc, "hours": secs // 3600, "secs": secs, "eggs": eggs, "egg_shinies": egg_sh,
            "radar": int((s.get("radar") or {}).get("best") or 0), "families": _families(set(dex))}
     cur = dict(st.hunt)

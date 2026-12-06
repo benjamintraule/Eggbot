@@ -217,6 +217,9 @@ check(s8.import_save(found) == ["LARVITAR"] and s8.import_save(found) == [] and 
       "sauvegarde relue : chaque Pokémon compté une seule fois")
 check(s8.import_save([(shiny_pid, "PUPITAR")]) == ["PUPITAR"] and s8.import_save([(shiny_pid, "PUPITAR")]) == [],
       "sauvegarde relue : un shiny qui a évolué ajoute sa nouvelle espèce au shiny dex (Gobou -> Flobio)")
+from eggbot.tracker import profile as _PRT
+s8.s["history"] = [{"target": "LARVITAR", "when": 1}, {"target": "ABSOL", "when": 2}]
+check(_PRT.total_shinies(s8) == 2, f"total shinies : le Embrylex (évolué en Ymphect) compte une fois, l'Absol échangé est compté ({_PRT.total_shinies(s8)})")
 from eggbot.tracker import boxes as BX
 bp = BX.decode(_pk4(shiny_pid, 246, tid, sid_))
 check(bp and bp["sid"] == "LARVITAR" and bp["shiny"] and bp["level"] >= 1 and len(bp["stats"]) == 6, "boîtes PC : Pokémon décodé (espèce, shiny, stats)")
