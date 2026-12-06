@@ -70,7 +70,8 @@ class SettingsPage:
                 if need > lv:                                    # son récompense pas encore débloqué
                     b = Button(row, f"🔒 {name} · Nv {need}", small=True,      # clic = écouter (sans le choisir)
                                command=lambda k=key: sound.play(k, sound.settings(self.st)["volume"], force=True))
-                    b.configure(fg=T["faint"])
+                    b.muted = True
+                    b._paint(False)
                     b.grid(row=i // 5, column=i % 5, sticky="ew", padx=(0, 4), pady=2)
                     row.columnconfigure(i % 5, weight=1, uniform="s")
                     i += 1
@@ -108,8 +109,34 @@ class SettingsPage:
         Button(r, "Relire maintenant", small=True, command=self._rescan).pack(side="left")
         self.scan_lbl = fit(tk.Label(r, text="", bg=T["panel"], fg=T["dim"], font=(FONT, 9), anchor="w"))
         self.scan_lbl.pack(side="left", fill="x", expand=True, padx=10)
+        # ---- Shiny Tracker (l'appli à part)
+        c3 = card(L)
+        c3.pack(fill="x", pady=(0, 10))
+        tk.Label(c3, text="SHINY TRACKER (L'APPLI)", bg=T["panel"], fg=T["acc1"], font=(FONT_B, 12), anchor="w").pack(
+            fill="x", padx=16, pady=(12, 2))
+        fit(tk.Label(c3, text="Le tracker du bot fait tout tout seul : la synchro avec l'appli Shiny Tracker est coupée. Les shinies et "
+                              "le dex déjà importés restent et comptent toujours. Rallume-la seulement si tu chasses encore avec l'appli.",
+                     bg=T["panel"], fg=T["dim"], font=(FONT, 9), anchor="w")).pack(fill="x", padx=16)
+        r = tk.Frame(c3, bg=T["panel"])
+        r.pack(fill="x", padx=16, pady=(8, 14))
+        self.b_sync = Button(r, "", small=True, command=self._toggle_sync)
+        self.b_sync.pack(side="left")
+        self._sync_label()
 
     # ------------------------------------------------------------------ actions
+    def _toggle_sync(self):
+        s = self.st.s.setdefault("settings", {})
+        s["st_sync"] = not s.get("st_sync", False)
+        self.st.touch(True)
+        if s["st_sync"]:
+            self.st.sync_shiny_tracker(force=True)
+        self._sync_label()
+
+    def _sync_label(self):
+        on = (self.st.s.get("settings") or {}).get("st_sync", False)
+        self.b_sync.configure(text="Synchro Shiny Tracker : activée (cliquer pour couper)" if on else "Synchro Shiny Tracker : coupée (cliquer pour l'activer)")
+        self.b_sync.set_active(on)
+
     def _show_file(self):
         f = sound.settings(self.st).get("sound_file", "")
         self.l_file.configure(text=(os.path.basename(f) if f and os.path.exists(f) else "aucun fichier choisi (.wav ou .mp3)"))

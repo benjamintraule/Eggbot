@@ -126,12 +126,15 @@ with open(os.path.join(std, "config.json"), "w") as f:
     json.dump(cfg, f)
 before = os.path.getmtime(os.path.join(std, "config.json"))
 s3 = Store(os.path.join(tmp, "t3.json"), st_dir=std)
+check(s3.sync_shiny_tracker() == "" and not s3.hunt.get("target"), "synchro Shiny Tracker coupée par défaut : rien n'est repris")
+s3.s.setdefault("settings", {})["st_sync"] = True          # les tests de synchro ci-dessous : synchro activée
 msg = s3.sync_shiny_tracker()
 check(s3.hunt["target"] == "PORYGON" and s3.hunt["count"] == 924 and s3.hunt["method"] == "masuda", "synchro : chasse en cours reprise (Porygon 924, Masuda)")
 s6 = Store(os.path.join(tmp, "v1b.json"), st_dir=std)
 with open(os.path.join(tmp, "v1b.json"), "w") as f:
     json.dump({"hunt": {"target": "PORYGON", "method": "Rencontres sauvages", "count": 1000, "st_run": 111}}, f)
 s6 = Store(os.path.join(tmp, "v1b.json"), st_dir=std)
+s6.s.setdefault("settings", {})["st_sync"] = True
 cfg["battle_type"] = "Doubles"
 cfg["hunt_method"] = "Rare grass"
 with open(os.path.join(std, "config.json"), "w") as f:

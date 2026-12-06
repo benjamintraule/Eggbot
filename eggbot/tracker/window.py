@@ -459,7 +459,7 @@ class TrackerWindow:
         c = tracker.counter()
         txt = c.status if c else "Compteur arrêté"
         stt = self.st.s["st"]
-        if stt.get("seen"):
+        if stt.get("seen") and (self.st.s.get("settings") or {}).get("st_sync", False):
             txt += f"   ·   Synchro Shiny Tracker : {time.strftime('%H:%M', time.localtime(stt['seen']))}"
         self.status.configure(text=txt, fg=T["faint"])
 

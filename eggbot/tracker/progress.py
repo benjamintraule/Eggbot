@@ -545,7 +545,11 @@ class Store:
         return p if os.path.exists(p) else None
 
     def sync_shiny_tracker(self, force: bool = False) -> str:
-        """Relit Shiny Tracker si son fichier a changé. Retourne un court compte rendu ("" si rien à faire)."""
+        """Relit Shiny Tracker si son fichier a changé. Retourne un court compte rendu ("" si rien à faire).
+        Désactivée par défaut (le tracker du bot fait tout) : les shinies et le dex déjà importés restent, figés, et comptent toujours ;
+        mais Shiny Tracker ne peut plus remplacer la chasse en cours ni retirer des chasses en pause. Réglages > « Synchro Shiny Tracker »."""
+        if not (self.s.get("settings") or {}).get("st_sync", False):
+            return ""
         p = self.st_config_path()
         if not p:
             return ""
