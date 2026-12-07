@@ -370,12 +370,27 @@ class TrackerWindow:
         self.show("dex")
         self.pages["dex"].open_entry(sid)
 
-    def goto_map(self, area=None, rare_place=None):
+    def goto_map(self, area=None, rare_place=None, day=None, sid=None):
+        """Ouvre la carte ET va directement à l'endroit (lieu, ou touffe d'herbes rares du jour choisi). La carte vient d'apparaître :
+        on attend qu'elle ait sa taille réelle avant de centrer (sinon elle restait sur la vue d'ensemble)."""
         self.show("map")
-        if area:
-            self.pages["map"].select_area(area)
-        elif rare_place is not None:
-            self.pages["map"].select_rare(rare_place)
+        mp = self.pages["map"]
+        if day is not None and getattr(mp, "day", None) != day:
+            mp.set_day(day)
+
+        def go(tries=0):
+            try:
+                if mp.cv.winfo_width() < 50 and tries < 15:
+                    return self.top.after(60, lambda: go(tries + 1))
+                if area:
+                    mp.select_area(area)
+                elif rare_place is not None:
+                    if not mp.select_rare(rare_place, sid) and tries < 15:
+                        return self.top.after(80, lambda: go(tries + 1))
+            except tk.TclError:
+                pass
+        self.top.update_idletasks()
+        go()
 
     def hunt(self, sid, method="rare"):
         """« Chasser ce Pokémon » : ouvre la nouvelle chasse avec ce Pokémon et cette méthode, prête à lancer."""

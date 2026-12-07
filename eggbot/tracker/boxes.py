@@ -230,6 +230,27 @@ def place(n):
 
 
 # ---------------------------------------------------------------- la sauvegarde
+STORAGE_COUNTER = 0x1F118      # compteur de sauvegarde du bloc « boîtes du PC » (le jeu l'enregistre à part de l'équipe)
+
+
+def _counter(d, off):
+    v = struct.unpack_from("<I", d, off)[0]
+    return -1 if v == 0xFFFFFFFF else v
+
+
+def _halves(d):
+    """La sauvegarde contient DEUX copies qui alternent. L'équipe (bloc général) et les boîtes (bloc PC) ont chacune leur compteur :
+    on prend pour chacune la copie la plus récente. Avant, les boîtes suivaient le compteur de l'équipe : un Pokémon envoyé sur la
+    GTS (ou relâché) restait visible depuis l'ancienne copie."""
+    if len(d) < 2 * HALF:
+        return 0, 0
+    g0, g1 = _counter(d, 0xCF2C), _counter(d, HALF + 0xCF2C)
+    b0, b1 = _counter(d, STORAGE_COUNTER), _counter(d, HALF + STORAGE_COUNTER)
+    half = HALF if g1 > g0 else 0
+    bhalf = HALF if b1 > b0 else (0 if b0 > b1 else half)
+    return half, bhalf
+
+
 def read(path: str = None) -> dict:
     """{"party": [Pokémon], "boxes": [[Pokémon ou None] x 30] x 36, "saved": horodatage, "count": nb en boîtes} ou {} sans
     sauvegarde."""
@@ -240,12 +261,7 @@ def read(path: str = None) -> dict:
         mtime = os.path.getmtime(path)
     except OSError:
         return {}
-    half = 0
-    if len(d) >= 2 * HALF:
-        c0 = struct.unpack_from("<I", d, 0xCF2C)[0]
-        c1 = struct.unpack_from("<I", d, HALF + 0xCF2C)[0]
-        if c1 != 0xFFFFFFFF and c1 > c0:
-            half = HALF
+    half, bhalf = _halves(d)
     party = []
     for k in range(6):
         o = half + PARTY_AT + k * PARTY_SIZE
@@ -257,7 +273,7 @@ def read(path: str = None) -> dict:
         for b in range(n):
             row = []
             for s in range(30):
-                o = half + start + (b * 30 + s) * 136
+                o = bhalf + start + (b * 30 + s) * 136
                 row.append(decode(d[o:o + 136]) if o + 136 <= len(d) else None)
             boxes.append(row)
     return {"party": party, "boxes": boxes, "saved": mtime, "count": sum(1 for b in boxes for p in b if p), "read": time.time()}

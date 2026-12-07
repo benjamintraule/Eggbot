@@ -209,12 +209,28 @@ def _pk4(pid, species, tid, sid_):
     return struct.pack("<IHH", pid, 0, chk) + struct.pack("<64H", *out)
 tid, sid_ = 12345, 54321
 shiny_pid = ((tid ^ sid_ ^ 0x1234) << 16) | 0x1234          # xor = 0 -> shiny
-blob = bytes(64) + _pk4(shiny_pid, 246, tid, sid_) + _pk4(0x11112222, 63, tid, sid_) + bytes(64)
+from eggbot.tracker import boxes as _bx
+def _save(mons_half0, mons_half1=None, c0=1, c1=0):
+    """Fausse sauvegarde de 512 Ko : Pokémon dans la boîte 1 de chaque copie, compteurs du bloc PC c0 / c1."""
+    b = bytearray(2 * _bx.HALF)
+    for half, mons in ((0, mons_half0), (_bx.HALF, mons_half1 or [])):
+        for k, raw in enumerate(mons):
+            o = half + _bx.BOXES[0][0] + k * 136
+            b[o:o + 136] = raw
+    struct.pack_into("<I", b, _bx.STORAGE_COUNTER, c0)
+    struct.pack_into("<I", b, _bx.HALF + _bx.STORAGE_COUNTER, c1)
+    return bytes(b)
+blob = _save([_pk4(shiny_pid, 246, tid, sid_), _pk4(0x11112222, 63, tid, sid_)])
 sp = os.path.join(tmp, "save.bin")
 with open(sp, "wb") as f:
     f.write(blob)
 found = savescan.scan(sp)
 check(found == [(shiny_pid, "LARVITAR")], f"sauvegarde : le shiny est trouvé, pas le Pokémon normal ({found})")
+sp2 = os.path.join(tmp, "save_gts.bin")
+with open(sp2, "wb") as f:                                # la copie la plus récente des boîtes n'a plus le shiny (envoyé sur la GTS)
+    f.write(_save([_pk4(shiny_pid, 246, tid, sid_)], [_pk4(0x11112222, 63, tid, sid_)], c0=5, c1=6))
+check(savescan.scan(sp2) == [] and _bx.read(sp2)["count"] == 1,
+      "sauvegarde : boîtes lues dans la copie la plus récente (un Pokémon envoyé sur la GTS n'apparaît plus)")
 s8 = Store(os.path.join(tmp, "t8.json"), st_dir=os.path.join(tmp, "nost8"))
 check(s8.import_save(found) == ["LARVITAR"] and s8.import_save(found) == [] and s8.dex()["LARVITAR"]["n"] == 1,
       "sauvegarde relue : chaque Pokémon compté une seule fois")

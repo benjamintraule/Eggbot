@@ -127,5 +127,6 @@ class RarePage:
         btns = tk.Frame(c, bg=bg)
         btns.pack(fill="x", padx=8, pady=8)
         Button(btns, "Chasser", small=True, accent=True, command=lambda: self.w.hunt(sid, "rare")).pack(side="right")
-        Button(btns, "Carte", small=True, command=lambda: places and self.w.goto_map(rare_place=places[0][2])).pack(side="right", padx=4)
+        Button(btns, "Carte", small=True, command=lambda: places and self.w.goto_map(rare_place=places[0][2], day=self.day,
+                                                                                    sid=sid)).pack(side="right", padx=4)
         return c

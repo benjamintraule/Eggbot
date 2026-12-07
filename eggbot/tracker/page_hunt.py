@@ -372,7 +372,8 @@ class HuntPage:
         when = "aujourd'hui" if self.day == raregrass.paris_today() else f"le {fmt_day(self.day)}"
         tk.Label(fr, text=f"✿ En herbes rares {when} : {names}", bg="#163a2a", fg="#4ade80", font=(FONT, 9), anchor="w").pack(
             side="left", padx=8, pady=6)
-        Button(fr, "Voir sur la carte ›", small=True, bg="#163a2a", command=lambda: self.w.goto_map(rare_place=places[0][2])).pack(side="right", padx=6)
+        Button(fr, "Voir sur la carte ›", small=True, bg="#163a2a", command=lambda: self.w.goto_map(rare_place=places[0][2], day=self.day,
+                                                                              sid=self.st.hunt.get("target"))).pack(side="right", padx=6)
 
     def _current(self):
         """Carte « chasse en cours » en haut : quand une chasse existe (lancée ou en pause)."""

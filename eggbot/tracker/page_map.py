@@ -611,6 +611,8 @@ class MapPage:
         self._panel()
 
     def select_area(self, area):
+        self._fitted.update(layers.KEYS)                             # idem : pas de « vue d'ensemble » qui écrase le centrage
+        self._fitted.add("over")
         p = data.load()["places"].get(area) or {}
         if p.get("chunk_zones"):
             if self.layer != "over":
@@ -632,16 +634,52 @@ class MapPage:
         if p.get("marker"):
             self.enter(p["marker"])
 
-    def select_rare(self, idx):
-        """Centre la carte sur un lieu d'herbes rares (index dans raregrass.day()["places"])."""
-        for lk, x, y, sid, n, zone, i in self._rare_spots():
-            if i == idx:
-                if lk != self.layer:
-                    self.set_layer(lk)
-                self.center_on(x, y, max(self.z, 6 if lk == "over" else 5))
-                if zone:
-                    self.select(("zone" if lk == "over" else "part", zone))
-                return
+    def select_rare(self, idx, want_sid=None):
+        """Centre et zoome la carte sur une touffe d'herbes rares (index dans raregrass.day()["places"]) ; si l'espèce est donnée,
+        sur la touffe de CE Pokémon. Retourne True si trouvé."""
+        spots = [s for s in self._rare_spots() if s[6] == idx]
+        if want_sid:
+            spots = [s for s in spots if s[3] == want_sid] or spots
+        if not spots:
+            return False
+        lk, x, y, sid, n, zone, i = spots[0]
+        self._fitted.add(lk)                                         # la 1re ouverture de la carte ne doit pas re-dézoomer après
+        if lk != self.layer:
+            self.set_layer(lk)
+        self._fitted.add(self.layer)
+        self.center_on(x, y, max(self.z, 7 if lk == "over" else 6))
+        if zone:
+            self.select(("zone" if lk == "over" else "part", zone))
+        self._flash_spot = (x, y, lk, 0)                            # petit cercle qui pulse sur la touffe pour la repérer
+        self._flash_tick()
+        return True
+
+    def _flash_spot_draw(self):
+        fs = getattr(self, "_flash_spot", None)
+        self.cv.delete("flashspot")
+        if not fs or fs[2] != self.layer:
+            return
+        x, y, _lk, k = fs
+        sx, sy = self.to_screen(x, y)
+        for j in range(2):
+            r = 14 + ((k * 3 + j * 14) % 28)
+            self.cv.create_oval(sx - r, sy - r, sx + r, sy + r, outline=T["acc1"], width=3 - j, tags="flashspot")
+
+    def _flash_tick(self):
+        fs = getattr(self, "_flash_spot", None)
+        if not fs:
+            return
+        x, y, lk, k = fs
+        if k > 40:                                                    # ≈ 3 s puis disparaît
+            self._flash_spot = None
+            self.cv.delete("flashspot")
+            return
+        self._flash_spot = (x, y, lk, k + 1)
+        try:
+            self._flash_spot_draw()
+            self.cv.after(70, self._flash_tick)
+        except tk.TclError:
+            pass
 
     def set_day(self, day, sync=False):
         self.day = day

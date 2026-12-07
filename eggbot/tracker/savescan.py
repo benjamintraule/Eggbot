@@ -44,23 +44,15 @@ def _decode(raw: bytes):
 
 
 def scan(path: str = None) -> list:
-    """[(pid, espèce du tracker)] des Pokémon shiny de la sauvegarde (équipe + boîtes). [] si pas de sauvegarde."""
-    path = path or save_path()
-    try:
-        with open(path, "rb") as f:
-            d = f.read()
-    except OSError:
+    """[(pid, espèce du tracker)] des Pokémon shiny de la sauvegarde (équipe + boîtes). [] si pas de sauvegarde.
+    Lit la copie la plus récente de l'équipe et des boîtes (boxes.read) : avant, tout le fichier était parcouru, y compris l'ancienne
+    copie, et un Pokémon envoyé sur la GTS ou relâché comptait encore. Les œufs pas encore éclos ne comptent pas."""
+    from . import boxes
+    r = boxes.read(path or save_path())
+    if not r:
         return []
-    found, i, n = {}, 0, len(d) - _SIZE
-    while i < n:
-        r = _decode(d[i:i + _SIZE])
-        if r and r[1] < 1200:
-            pid, species, shiny = r
-            if shiny:
-                sid = data.from_internal(species)
-                if sid:
-                    found[pid] = sid
-            i += _SIZE
-        else:
-            i += 4
+    found = {}
+    for p in list(r.get("party") or []) + [p for b in r.get("boxes") or [] for p in b]:
+        if p and p.get("shiny") and not p.get("egg") and p.get("sid"):
+            found[p["pid"]] = p["sid"]
     return sorted(found.items())
