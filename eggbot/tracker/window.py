@@ -548,6 +548,13 @@ class TrackerWindow:
             if not self.top.winfo_exists():
                 return
             running = self.st.running
+            hk = (self.st.hunt.get("target"), self.st.hunt.get("started"))
+            if getattr(self, "_hunt_key", None) is None:
+                self._hunt_key = hk
+            elif hk != self._hunt_key:                   # une NOUVELLE chasse vient de démarrer (herbe rare auto, reprise...)
+                self._hunt_key = hk
+                if running:
+                    self.wanted_full = False             # le petit compteur s'ouvre, même si le grand menu était resté ouvert
             if self.st.active and not self.compact_on and not self.wanted_full:
                 self.to_compact()
             elif not self.st.active and self.compact_on:     # seulement quand la chasse est terminée (■), pas en pause ni après un shiny
