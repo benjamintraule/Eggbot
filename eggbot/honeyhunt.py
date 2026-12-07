@@ -73,48 +73,6 @@ def _tap(key: str, pause: float) -> None:
     gh._wait(pause)
 
 
-# ---------------------------------------------------------------- carte « posée » avant la séquence
-# Après la fuite, la carte est reconnue très tôt (retour carte ≈ 0,06 s) alors que le jeu finit encore sa transition : sur un PC plus
-# lent (VM, Parsec...), le I envoyé à ce moment est perdu -> « pas de combat après la séquence » une rencontre sur deux, 12 s perdues.
-# On attend donc que la carte soit vue SANS INTERRUPTION pendant HONEY_MAP_SETTLE secondes avant d'envoyer I, E, E.
-# Si un « pas de combat » arrive quand même, l'attente monte toute seule de 0,15 s (jusqu'à HONEY_MAP_SETTLE_MAX).
-HONEY_MAP_SETTLE = globals().get("HONEY_MAP_SETTLE", 0.25)          # (s) attente de départ (0 = l'ancien comportement)
-HONEY_MAP_SETTLE_MAX = globals().get("HONEY_MAP_SETTLE_MAX", 1.2)   # (s) plafond de l'attente apprise
-_settle = {"s": None}
-
-
-def _settle_s() -> float:
-    if _settle["s"] is None:
-        _settle["s"] = float(HONEY_MAP_SETTLE)
-    return _settle["s"]
-
-
-def _wait_map_settled(c) -> None:
-    """Attend que la carte soit vue sans interruption pendant _settle_s() secondes (au plus 3 s en tout)."""
-    need = _settle_s()
-    if need <= 0:
-        return
-    end = time.perf_counter() + 3.0
-    since = None
-    while time.perf_counter() < end:
-        check_stop()
-        if gh.overworld(gh._grab()):
-            since = since or time.perf_counter()
-            if time.perf_counter() - since >= need:
-                return
-        else:
-            since = None
-        time.sleep(0.03)
-
-
-def _settle_more() -> None:
-    old = _settle_s()
-    new = min(float(HONEY_MAP_SETTLE_MAX), old + 0.15)
-    if new > old:
-        _settle["s"] = new
-        log(f"Chasse herbes miel : séquence perdue -> attente sur la carte avant I portée à {new:.2f} s")
-
-
 def _honey_sequence() -> None:
     """I, E, E avec les pauses réglées (HONEY_PAUSE_I / _E1 / _E2)."""
     _tap(KEYS["inv"], HONEY_PAUSE_I)
@@ -321,7 +279,6 @@ def _loop(c, chrono, n, misses, since, resets) -> None:
         check_stop()
         c = _cfg()                                                # relu à chaque tour : les réglages du HUD s'appliquent tout de suite
         ui_set(action=f"Rencontre {n + 1} : {KEYS['inv'].upper()}, {KEYS['a'].upper()}, {KEYS['a'].upper()}...")
-        _wait_map_settled(c)                                      # carte bien posée : le I n'est plus perdu (PC lent, VM)
         t0 = time.perf_counter()
         _honey_sequence()
         t1 = time.perf_counter()
@@ -333,7 +290,6 @@ def _loop(c, chrono, n, misses, since, resets) -> None:
             chrono.cur = {}
             misses += 1
             log(f"Chasse herbes miel : pas de combat après la séquence ({misses}/{HONEY_MAX_MISSES})")
-            _settle_more()
             if misses >= HONEY_MAX_MISSES:
                 save_debug("miel_pas_de_combat")
                 notify("alert")
