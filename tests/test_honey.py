@@ -89,4 +89,12 @@ check(state["fled"] == 5, f"Miel : 5 fuites, puis arrêt sur le shiny (fuites : 
 check(C.HONEY_RESET_EVERY == 100, "Miel : reset tous les 100 essais par défaut")
 
 print("\nRÉSULTAT : " + ("tout est bon" if not bad else f"{len(bad)} échec(s) : {bad}"))
-sys.exit(1 if bad else 0)
+# Sous Windows (GitHub Actions), le programme restait parfois bloqué APRÈS ce résultat, en se fermant : on note ce qui tournait
+# encore (pour trouver la cause) puis on sort tout de suite, sans attendre.
+import threading                                                    # noqa: E402
+_alive = [f"{t.name} (daemon={t.daemon})" for t in threading.enumerate() if t is not threading.main_thread()]
+if _alive:
+    print("(fils encore actifs à la fin : " + ", ".join(_alive) + ")")
+sys.stdout.flush()
+sys.stderr.flush()
+os._exit(1 if bad else 0)
