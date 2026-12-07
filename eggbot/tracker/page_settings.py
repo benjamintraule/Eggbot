@@ -107,8 +107,42 @@ class SettingsPage:
         r = tk.Frame(c2, bg=T["panel"])
         r.pack(fill="x", padx=16, pady=(8, 14))
         Button(r, "Relire maintenant", small=True, command=self._rescan).pack(side="left")
+        self.b_auto = Button(r, "", small=True, command=self._toggle_autoclose)
+        self.b_auto.pack(side="left", padx=(6, 0))
+        self._auto_label()
         self.scan_lbl = fit(tk.Label(r, text="", bg=T["panel"], fg=T["dim"], font=(FONT, 9), anchor="w"))
         self.scan_lbl.pack(side="left", fill="x", expand=True, padx=10)
+        # ---- chasse lancée toute seule sur herbe rare
+        c5 = card(L)
+        c5.pack(fill="x", pady=(0, 10))
+        tk.Label(c5, text="HERBES RARES : CHASSE LANCÉE TOUTE SEULE", bg=T["panel"], fg=T["acc1"], font=(FONT_B, 12), anchor="w").pack(
+            fill="x", padx=16, pady=(12, 2))
+        fit(tk.Label(c5, text="Après 3 combats d'affilée sur la même herbe rare, la chasse de ce Pokémon démarre toute seule (ou la "
+                              "chasse en pause de sa famille reprend), avec ces 3 combats déjà comptés. Combats simples ou doubles : "
+                              "vu tout seul. Une chasse Poké Radar, Masuda... ou mise en pause par toi n'est jamais touchée.",
+                     bg=T["panel"], fg=T["dim"], font=(FONT, 9), anchor="w")).pack(fill="x", padx=16)
+        r = tk.Frame(c5, bg=T["panel"])
+        r.pack(fill="x", padx=16, pady=(8, 14))
+        self.b_autorare = Button(r, "", small=True, command=self._toggle_autorare)
+        self.b_autorare.pack(side="left")
+        self._autorare_label()
+        # ---- chrono de chasse : pause auto
+        c4 = card(L)
+        c4.pack(fill="x", pady=(0, 10))
+        tk.Label(c4, text="CHRONO DE CHASSE : PAUSE AUTO", bg=T["panel"], fg=T["acc1"], font=(FONT_B, 12), anchor="w").pack(
+            fill="x", padx=16, pady=(12, 2))
+        fit(tk.Label(c4, text="Le chrono s'arrête tout seul quand aucune rencontre n'arrive pendant ce temps, et repart à la "
+                              "rencontre suivante. Le temps de chasse et le rythme (rencontres / heure) restent justes même si tu "
+                              "fais une pause sans le dire. Les chasses aux œufs ne sont pas concernées.",
+                     bg=T["panel"], fg=T["dim"], font=(FONT, 9), anchor="w")).pack(fill="x", padx=16)
+        r = tk.Frame(c4, bg=T["panel"])
+        r.pack(fill="x", padx=16, pady=(8, 14))
+        self.idle_btn = {}
+        for v, lbl in ((10, "10 s"), (30, "30 s"), (60, "1 min"), (300, "5 min"), (0, "Jamais")):
+            b = Button(r, lbl, small=True, command=lambda v=v: self._set_idle(v))
+            b.pack(side="left", padx=(0, 4))
+            self.idle_btn[v] = b
+        self._idle_label()
         # ---- Shiny Tracker (l'appli à part)
         c3 = card(L)
         c3.pack(fill="x", pady=(0, 10))
@@ -131,6 +165,39 @@ class SettingsPage:
         if s["st_sync"]:
             self.st.sync_shiny_tracker(force=True)
         self._sync_label()
+
+    def _toggle_autorare(self):
+        s = self.st.s.setdefault("settings", {})
+        s["auto_rare"] = not s.get("auto_rare", True)
+        self.st.touch(True)
+        self._autorare_label()
+
+    def _autorare_label(self):
+        on = (self.st.s.get("settings") or {}).get("auto_rare", True)
+        self.b_autorare.configure(text="Activé (cliquer pour couper)" if on else "Coupé (cliquer pour activer)")
+        self.b_autorare.set_active(on)
+
+    def _toggle_autoclose(self):
+        s = self.st.s.setdefault("settings", {})
+        s["save_autoclose"] = not s.get("save_autoclose", True)
+        self.st.touch(True)
+        self._auto_label()
+
+    def _auto_label(self):
+        on = (self.st.s.get("settings") or {}).get("save_autoclose", True)
+        self.b_auto.configure(text="Shiny de la cible attrapé : remettre sa chasse à 0 (activé)" if on
+                              else "Shiny de la cible attrapé : ne rien faire (cliquer pour activer)")
+        self.b_auto.set_active(on)
+
+    def _set_idle(self, v):
+        self.st.s.setdefault("settings", {})["idle_pause"] = int(v)
+        self.st.touch(True)
+        self._idle_label()
+
+    def _idle_label(self):
+        cur = self.st.idle_limit()
+        for v, b in self.idle_btn.items():
+            b.set_active(v == cur)
 
     def _sync_label(self):
         on = (self.st.s.get("settings") or {}).get("st_sync", False)
@@ -186,9 +253,12 @@ class SettingsPage:
             self.scan_lbl.configure(text="Sauvegarde introuvable ou aucun shiny dedans (" + savescan.save_path() + ")")
             return
         new = self.st.import_save(found)
+        got = self.st.target_in_save(savescan.scan_details())
         species = sorted({data.name(s) for _p, s in found})
         txt = f"{len(found)} shinies dans la sauvegarde ({len(species)} espèces)"
         txt += (" · nouveaux dans le dex : " + ", ".join(data.name(s) for s in new)) if new else " · déjà tous dans le dex"
+        if got:
+            txt += f" · chasse {data.name(got['target'])} terminée ({got['count']} rencontres)"
         self.scan_lbl.configure(text=txt)
 
     def refresh(self, force=False):

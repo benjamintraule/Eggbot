@@ -118,12 +118,34 @@ class RailButton(tk.Frame):
         self._paint(False)
 
     def _paint(self, hover):
-        bg = T["row_hi"] if (self.active or hover) else T["panel"]
+        """Survol : le fond glisse doucement vers la couleur de survol (animations coupées : direct)."""
+        from .ui_common import anim_on, mix
+        on = self.active or hover
+        target = 1.0 if on else 0.0
         fg = T["acc1"] if self.active else (T["text"] if hover else T["dim"])
-        for w in (self, self.i, self.t):
-            w.configure(bg=bg)
         self.i.configure(fg=fg)
         self.t.configure(fg=fg)
+        if getattr(self, "_job", None):
+            try:
+                self.after_cancel(self._job)
+            except tk.TclError:
+                pass
+        self._job = None
+        cur = getattr(self, "_k", target)
+
+        def step(k):
+            self._k = k
+            bg = mix(T["panel"], T["row_hi"], k)
+            try:
+                for w in (self, self.i, self.t):
+                    w.configure(bg=bg)
+            except tk.TclError:
+                return
+            if k != target:
+                nk = k + (0.2 if target > k else -0.2)
+                nk = target if abs(target - nk) < 0.11 else nk
+                self._job = self.after(16, lambda: step(nk))
+        step(target if not anim_on() else cur if cur != target else target)
 
 
 class TrackerWindow:
@@ -173,6 +195,9 @@ class TrackerWindow:
         rail = tk.Frame(row, bg=T["panel"], highlightthickness=1, highlightbackground=T["line"])
         rail.pack(side="left", fill="y", padx=(10, 0), pady=(0, 12))
         self.tabs = {}
+        self._rail = rail
+        self._ind = tk.Frame(rail, bg=T["acc1"], width=3, height=0)     # petit trait d'accent qui glisse vers l'onglet choisi
+        self._ind_y = None
         for key, icon, lab in (("hunt", "★", "Chasse"), ("rare", "✿", "Herbes rares"), ("map", "◎", "Carte"), ("dex", "▦", "Pokédex"), ("shiny", "✦", "Shiny dex"), ("boxes", "▣", "Boîtes PC"), ("profile", "♛", "Profil"),
                                ("settings", "⚙", "Réglages")):
             b = RailButton(rail, icon, lab, command=lambda k=key: self.show(k))
@@ -226,10 +251,13 @@ class TrackerWindow:
 
     # ------------------------------------------------------------------ visibilité / position
     def show_panel(self):
+        was = self.visible and self.top.winfo_ismapped()
         self.visible = True
         self._geom = None
         if self._hud_shown:
             self.top.deiconify()
+            if not was:
+                self._fade_in(0.15)
             if self.hwnd:
                 keep_top(self.hwnd)
         self._bump_hud()
@@ -360,10 +388,46 @@ class TrackerWindow:
                 p.frame.pack_forget()
         for k, b in self.tabs.items():
             b.set_active(k == key)
+        self._slide_ind(self.tabs.get(key))
         if key != self.tab:
             self.tab = key
             self.pages[page].frame.pack(fill="both", expand=True)
             self.pages[page].refresh(force=True)
+
+    def _slide_ind(self, b, _n=0):
+        """Le trait d'accent de la barre de gauche glisse jusqu'à l'onglet choisi (direct si les animations sont coupées)."""
+        from .ui_common import anim_on
+        try:
+            if b is None or not b.winfo_exists():
+                return
+            if not b.winfo_ismapped() or b.winfo_height() < 5:
+                if _n < 20:
+                    self.top.after(50, lambda: self._slide_ind(b, _n + 1))
+                return
+            ty, h = b.winfo_y() + 8, b.winfo_height() - 16
+            y = self._ind_y if (self._ind_y is not None and anim_on()) else ty
+            y += (ty - y) * 0.45
+            if abs(ty - y) < 1:
+                y = ty
+            self._ind_y = y
+            self._ind.place(x=1, y=int(y), width=3, height=h)
+            self._ind.lift()
+            if y != ty:
+                self.top.after(16, lambda: self._slide_ind(b, _n))
+        except tk.TclError:
+            pass
+
+    def _fade_in(self, a=0.0):
+        """Apparition en fondu du panneau (Windows) ; sans animations : direct."""
+        from .ui_common import anim_on
+        try:
+            if not anim_on() or a >= 1.0:
+                self.top.attributes("-alpha", 1.0)
+                return
+            self.top.attributes("-alpha", a)
+            self.top.after(16, lambda: self._fade_in(min(1.0, a + 0.16)))
+        except tk.TclError:
+            pass
 
     def goto_dex(self, sid):
         """Fiche Pokédex d'un Pokémon (depuis n'importe où : carte, herbes rares, historique...)."""
@@ -459,7 +523,7 @@ class TrackerWindow:
                         self.b_counter.pack_forget()
                         if running:
                             self.b_counter.pack(side="right", padx=(10, 0), before=self.status)
-                        self.pages['dex' if self.tab == 'shiny' else self.tab].refresh()
+                        self._keep_scroll(self.pages['dex' if self.tab == 'shiny' else self.tab])
                 elif self.compact_on:
                     self.compact.tick()                 # chrono et rythme bougent même sans nouvelle rencontre
                 self._status()
@@ -468,6 +532,43 @@ class TrackerWindow:
         except Exception as e:                              # une erreur d'affichage ne doit pas tuer le panneau
             self.status.configure(text=f"(erreur d'affichage : {e!r})", fg=T["red"])
         self.top.after(400, self._tick)
+
+    def _keep_scroll(self, page):
+        """Redessine la page SANS la faire remonter en haut : une nouvelle rencontre (chasse en cours) redessinait la page et
+        ramenait la vue tout en haut. On note où en était chaque zone défilante (en pixels) et on y revient après."""
+        def scrollers(w):
+            for c in w.winfo_children():
+                if isinstance(c, tk.Canvas) and getattr(c, "_wheel_target", False):
+                    yield c
+                yield from scrollers(c)
+        saved = []
+        for cv in scrollers(page.frame):
+            try:
+                y0 = cv.yview()[0]
+                sr = cv.cget("scrollregion").split()
+                saved.append(y0 * (float(sr[3]) if len(sr) == 4 else 0.0))
+            except (tk.TclError, ValueError):
+                saved.append(0.0)
+        page.refresh()
+        if not any(saved):
+            return
+
+        def back():
+            try:
+                cvs = list(scrollers(page.frame))
+                for cv, px in zip(cvs, saved):
+                    sr = cv.cget("scrollregion").split()
+                    hgt = float(sr[3]) if len(sr) == 4 else 0.0
+                    if px and hgt > 0:
+                        cv.yview_moveto(px / hgt)
+            except tk.TclError:
+                pass
+        try:
+            self.top.update_idletasks()
+        except tk.TclError:
+            return
+        back()
+        self.top.after(30, back)                        # la hauteur du contenu peut encore bouger d'un cran
 
     def _status(self):
         from .. import tracker

@@ -24,6 +24,10 @@ class Counter:
         self._thread = None
         self.in_battle = False
         self.first_of_battle = False
+        self.burst_n = 0                     # nombre de lignes WILD du combat qui commence (2 = combat double)
+        self.rare_next = None                # espèce de la case d'herbe rare annoncée pour le combat qui commence
+        self.streak = []                     # combats d'affilée sur une herbe rare de la même famille : [(espèce de la case, [rencontres])]
+        self.wild_burst = False              # lignes WILD d'un même combat (un combat double en écrit deux, AVANT « context battle »)
         self.radar_armed = False
         self.radar_battle = False
         self.radar_ko = False
@@ -81,6 +85,16 @@ class Counter:
         if m == last_mtime:
             return last_mtime
         new = self.store.import_save(savescan.scan(p))
+        try:
+            got = self.store.target_in_save(savescan.scan_details(p))
+            if got:
+                from . import _request
+                _request("show")
+                from ..logger import log
+                log(f"Tracker : shiny de la cible trouvé dans la sauvegarde ({data.name(got['target'])}, {got['count']} rencontres) : "
+                    "chasse terminée et notée dans l'historique")
+        except Exception:
+            pass
         if new:
             try:
                 from ..logger import log
@@ -102,9 +116,15 @@ class Counter:
     def handle(self, e) -> None:
         kind = e[0]
         if kind == "combat":
-            self.in_battle, self.first_of_battle = True, True
+            if self.burst_n:                             # 1 Pokémon = combat simple, 2 = double : le réglage de la chasse suit
+                self.store.battle_size(self.burst_n)
+                self.burst_n = 0
+            self.in_battle, self.first_of_battle = True, not self.wild_burst
+            self.wild_burst = False
         elif kind == "carte":
-            self.in_battle = False
+            self.in_battle = self.wild_burst = False
+        elif kind == "herbe_rare":
+            self.rare_next = data.from_internal(e[1])
         elif kind == "radar":
             self.radar_armed = True
         elif kind == "ko":
@@ -125,11 +145,45 @@ class Counter:
                     pass
         elif kind == "rencontre":
             sid = data.from_internal(e[1])
-            start = self.first_of_battle or not self.in_battle
+            # Le jeu écrit les lignes WILD sur la carte, juste AVANT « context battle » : en combat double, la 2e ligne qui suit
+            # directement la 1re est le même combat (sinon chaque Pokémon comptait pour un combat : combats x2).
+            start = (self.first_of_battle or not self.in_battle) and not self.wild_burst
+            if not self.in_battle:
+                self.burst_n = 1 if start else self.burst_n + 1
             self.first_of_battle = False
+            self.wild_burst = not self.in_battle
             if start:
                 self._battle_starts(sid)
-            self.store.encounter(sid, e[2], battle_start=start)
+            now = time.time()
+            self.store.encounter(sid, e[2], battle_start=start, now=now)
+            self._rare_streak(sid, e[2], start, now)
+
+    # ------------------------------------------------------------------ chasse lancée toute seule sur herbe rare
+    def _rare_streak(self, sid, level, start, now) -> None:
+        """Note les combats d'affilée sur la même herbe rare ; au 3e, la chasse de cette herbe est lancée (ou reprise) toute seule,
+        avec ces premières rencontres comptées (rien de perdu)."""
+        if start:
+            base, self.rare_next = self.rare_next, None
+            if base is None:                             # combat hors herbe rare : la série s'arrête
+                self.streak = []
+                return
+            if self.streak and not self.store.same_family(self.streak[-1][0], base):
+                self.streak = []
+            self.streak.append((base, []))
+        if not self.streak:
+            return
+        self.streak[-1][1].append((sid, level, bool(start), now))
+        if len(self.streak) >= self.store.auto_rare_after():
+            h = self.store.auto_rare(self.streak[-1][0], self.streak)
+            self.streak = []                             # lancée, ou rien à faire (chasse Radar, même famille...) : on repart de zéro
+            if h:
+                try:
+                    from . import _request
+                    _request("show")                     # le petit compteur apparaît : la chasse tourne
+                    from ..logger import log
+                    log(f"Tracker : herbe rare de {data.name(h['target'])} : chasse lancée toute seule ({h['count']} rencontres déjà comptées)")
+                except Exception:
+                    pass
 
     def _battle_starts(self, sid) -> None:
         if self.radar_armed:

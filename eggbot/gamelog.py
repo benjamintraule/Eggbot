@@ -41,9 +41,10 @@ MODERN_NAMES = {
 
 _WILD = re.compile(r"\bWILD\s+shiny chance (\d+) in (\d+) for species (\d+) at level (\d+)")
 _FAINT = re.compile(r"\bFAINT\s+battler 1 state 0\b")
-_RADAR = re.compile(r"\bY wheel: used item 431\b")
+_RADAR = re.compile(r"\b(?:Y wheel: used item|bag page: use item) 431\b")      # Poké Radar : roue Y OU sac
 _CONTEXT = re.compile(r"\bDISPLAY\s+context (battle|field)\b")
 _CATCH = re.compile(r"\bCATCH\s+caught battler \d+ slot \d+ species (\d+)")
+_RARE_AT = re.compile(r"\bRARE\s+rare grass at \d+,\d+: species (\d+) from")      # Doux Parfum sur une herbe rare : espèce de la case
 _EGG = re.compile(r"\bWISH\s+an Egg is waiting at the Day-Care")
 _names_cache = {}
 
@@ -91,13 +92,17 @@ def species_name(n: int) -> str:
 
 def parse_line(line: str):
     """Événement d'une ligne du journal, ou None : ("rencontre", espèce, niveau) / ("ko",) / ("radar",) / ("combat",) / ("carte",) /
-    ("capture", espèce) quand un Pokémon sauvage est attrapé / ("oeuf",) quand le monsieur de la Pension a un nouvel œuf."""
+    ("capture", espèce) quand un Pokémon sauvage est attrapé / ("oeuf",) quand le monsieur de la Pension a un nouvel œuf /
+    ("herbe_rare", espèce de la case) juste avant un combat sur herbe rare (l'espèce AVANT le tirage d'évolution)."""
     m = _WILD.search(line)
     if m:
         return ("rencontre", int(m.group(3)), int(m.group(4)))
     m = _CATCH.search(line)
     if m:
         return ("capture", int(m.group(1)))
+    m = _RARE_AT.search(line)
+    if m:
+        return ("herbe_rare", int(m.group(1)))
     if _EGG.search(line):
         return ("oeuf",)
     if _FAINT.search(line):

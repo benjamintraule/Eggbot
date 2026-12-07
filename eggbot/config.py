@@ -363,6 +363,8 @@ HIDE_CONSOLE = True          # cache la console (cmd) après le lancement ; la r
 # et l'historique du PC qui a Shiny Tracker (copie eggbot/tracker/data/progress_shared.json, envoyée avec le bot sur GitHub).
 # Laissé à False partout ailleurs : quelqu'un à qui tu donnes le bot ne voit jamais ta progression.
 TRACKER_USE_SHARED = False
+GAME_DIR = ""                 # dossier du jeu si ce n'est pas %LOCALAPPDATA%\PlatinumTogether\Game (ex. dans config.json)
+GAME_LANG = "fr"              # langue des noms de Pokémon lus dans le jeu (lang\names\<langue>.tsv)
 TRACKER_KEY = "f6"          # ouvre / ferme le panneau Tracker sous le HUD (chasse, carte, Pokédex). "" = pas de touche
 RUNTIME = {"sound": SOUND_ENABLED, "hud": OVERLAY_ENABLED, "console": True, "quit": False, "iv_hud": IV_HUD_ENABLED, "targets": False,
            "auto_iv": True, "egg_screen": True}

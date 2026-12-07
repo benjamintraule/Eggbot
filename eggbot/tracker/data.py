@@ -91,13 +91,46 @@ def from_slug(slug: str):
     return load()["by_slug"].get(slug.lower().split(":")[0])
 
 
+# Noms français des Pokémon « modernes » (le jeu les affiche en anglais) : la recherche les trouve aussi par leur nom français.
+MODERN_FR = {
+    "VICTINI": "Victini", "SNIVY": "Vipélierre", "SERVINE": "Lianaja", "SERPERIOR": "Majaspic", "OSHAWOTT": "Moustillon",
+    "DEWOTT": "Mateloutre", "SAMUROTT": "Clamiral", "COTTONEE": "Doudouvet", "WHIMSICOTT": "Farfaduvet", "SANDILE": "Mascaïman",
+    "KROKOROK": "Escroco", "KROOKODILE": "Crocorible", "ZORUA": "Zorua", "ZOROARK": "Zoroark", "LITWICK": "Funécire", "LAMPENT":
+    "Mélancolux", "CHANDELURE": "Lugulabre", "AXEW": "Coupenotte", "FRAXURE": "Incisache", "HAXORUS": "Tranchodon", "DEINO":
+    "Solochi", "ZWEILOUS": "Diamat", "HYDREIGON": "Trioxhydre", "LARVESTA": "Pyronille", "VOLCARONA": "Pyrax", "RESHIRAM":
+    "Reshiram", "ZEKROM": "Zekrom", "FROAKIE": "Grenousse", "FROGADIER": "Croâporal", "GRENINJA": "Amphinobi", "FLETCHLING":
+    "Passerouge", "FLETCHINDER": "Braisillon", "TALONFLAME": "Flambusard", "HONEDGE": "Monorpale", "DOUBLADE": "Dimoclès",
+    "AEGISLASH": "Exagide", "SWIRLIX": "Sucroquin", "SLURPUFF": "Cupcanaille", "TYRUNT": "Ptyranidur", "TYRANTRUM": "Rexillius",
+    "SYLVEON": "Nymphali", "HAWLUCHA": "Brutalibré", "GOOMY": "Mucuscule", "SLIGGOO": "Colimucus", "GOODRA": "Muplodocus",
+    "NOIBAT": "Sonistrelle", "NOIVERN": "Bruyverne", "XERNEAS": "Xerneas", "YVELTAL": "Yveltal", "WISHIWASHI": "Froussardine",
+    "MIMIKYU": "Mimiqui", "ROOKIDEE": "Minisange", "CORVISQUIRE": "Bleuseille", "CORVIKNIGHT": "Corvaillus", "HATENNA":
+    "Bibichut", "HATTREM": "Chapotus", "HATTERENE": "Sorcilence", "KUBFU": "Wushours", "URSHIFU": "Shifours", "SPRIGATITO":
+    "Poussacha", "FLORAGATO": "Matourgeon", "MEOWSCARADA": "Miascarade", "TINKATINK": "Forgerette", "TINKATUFF": "Forgella",
+    "TINKATON": "Forgelina", "CHESPIN": "Marisson", "QUILLADIN": "Boguérisse", "CHESNAUGHT": "Blindépique", "FENNEKIN": "Feunnec",
+    "BRAIXEN": "Roussil", "DELPHOX": "Goupelin", "AUDINO": "Nanméouïe", "TEPIG": "Gruikui", "PIGNITE": "Grotichon", "EMBOAR":
+    "Roitiflam", "DRILBUR": "Rototaupe", "EXCADRILL": "Minotaupe", "VENIPEDE": "Venipatte", "WHIRLIPEDE": "Scobolide",
+    "SCOLIPEDE": "Brutapode", "SCRAGGY": "Baggiguane", "SCRAFTY": "Baggaïd", "TYNAMO": "Anchwatt", "EELEKTRIK": "Lampéroie",
+    "EELEKTROSS": "Ohmassacre", "GOLETT": "Gringolem", "GOLURK": "Golemastoc", "LITLEO": "Hélionceau", "PYROAR": "Némélios",
+    "FLABEBE": "Flabébé", "FLOETTE": "Floette", "FLORGES": "Florges", "ESPURR": "Psystigri", "MEOWSTIC": "Mistigrix", "INKAY":
+    "Sepiatop", "MALAMAR": "Sepiatroce", "BINACLE": "Opermine", "BARBARACLE": "Golgopathe", "SKRELP": "Venalgue", "DRAGALGE":
+    "Kravarech", "ZYGARDE": "Zygarde", "DIANCIE": "Diancie", "CRABRAWLER": "Crabagarre", "CRABOMINABLE": "Crabominable", "WIMPOD":
+    "Sovkipou", "GOLISOPOD": "Sarmuraï", "DRAMPA": "Draïeul", "MAGEARNA": "Magearna", "ZERAORA": "Zeraora", "FALINKS": "Hexadron",
+    "CAPSAKID": "Piétacé", "SCOVILLAIN": "Scovilain", "GLIMMET": "Germéclat", "GLIMMORA": "Floréclat", "TATSUGIRI": "Nigirigon",
+    "DONDOZO": "Oyacata", "FRIGIBAX": "Frigodo", "ARCTIBAX": "Cryodo", "BAXCALIBUR": "Glaivodo",
+}
+
+
 def find(text: str) -> list:
-    """Espèces dont le nom FR ou anglais commence par / contient le texte (recherche du dex et du choix de cible)."""
+    """Espèces dont le nom FR ou anglais commence par / contient le texte (recherche du dex et du choix de cible).
+    Les Pokémon modernes se trouvent aussi par leur nom français (Grenousse -> Froakie, Hexadron -> Falinks)."""
     t = _fold(text)
     if not t:
         return list(load()["species"])
-    first = [s for s in load()["species"] if _fold(s["name"]).startswith(t) or _fold(s["en"]).startswith(t)]
-    other = [s for s in load()["species"] if s not in first and (t in _fold(s["name"]) or t in _fold(s["en"]))]
+
+    def names(s):
+        return (_fold(s["name"]), _fold(s["en"]), _fold(MODERN_FR.get(s["id"], "")))
+    first = [s for s in load()["species"] if any(n and n.startswith(t) for n in names(s))]
+    other = [s for s in load()["species"] if s not in first and any(n and t in n for n in names(s))]
     return first + other
 
 

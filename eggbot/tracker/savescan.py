@@ -43,6 +43,20 @@ def _decode(raw: bytes):
     return pid, species, (tid ^ sid ^ (pid >> 16) ^ (pid & 0xFFFF)) < 8 and not egg
 
 
+def scan_details(path: str = None) -> dict:
+    """{"mons": [Pokémon shiny (dict de boxes.decode)], "tid": ID dresseur du joueur} ou {} sans sauvegarde.
+    L'ID du joueur = celui le plus fréquent dans l'équipe et les boîtes (les Pokémon échangés ont un autre ID)."""
+    from . import boxes
+    import collections
+    r = boxes.read(path or save_path())
+    if not r:
+        return {}
+    allp = [p for p in list(r.get("party") or []) + [p for b in r.get("boxes") or [] for p in b] if p]
+    tids = collections.Counter(p.get("tid") for p in allp if not p.get("egg"))
+    return {"mons": [p for p in allp if p.get("shiny") and not p.get("egg") and p.get("sid")],
+            "tid": tids.most_common(1)[0][0] if tids else None}
+
+
 def scan(path: str = None) -> list:
     """[(pid, espèce du tracker)] des Pokémon shiny de la sauvegarde (équipe + boîtes). [] si pas de sauvegarde.
     Lit la copie la plus récente de l'équipe et des boîtes (boxes.read) : avant, tout le fichier était parcouru, y compris l'ancienne

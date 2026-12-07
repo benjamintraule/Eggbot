@@ -40,6 +40,9 @@ _OLD_METHODS = {"Herbes rares (miel)": "rare", "Rencontres sauvages": "full", "S
                 "Masuda": "masuda", "Œufs (sans Masuda)": "eggs"}
 
 
+IDLE_PAUSE_DEFAULT = 10                  # pause auto du chrono après 10 s sans rencontre (réglable dans Réglages)
+
+
 def method_key(m) -> str:
     return m if m in METHODS else _OLD_METHODS.get(m, "full")
 
@@ -60,7 +63,12 @@ def rolls(h) -> int:
 
 
 def odds(h, chain: int = 0) -> float:
-    """Chance d'un shiny PAR POKÉMON rencontré (ou par œuf) : 1 sur odds(h)."""
+    """Chance d'un shiny PAR POKÉMON rencontré (ou par œuf) : 1 sur odds(h).
+    Chasse sauvage : la chance exacte écrite par le jeu au dernier combat (« shiny chance a in b ») fait foi si elle a été lue avec
+    la méthode actuelle (charmes, lure, chaîne du radar compris) ; sinon le calcul ci-dessous."""
+    gc = h.get("game_chance")
+    if gc and len(gc) == 3 and gc[2] == method_key(h.get("method")) and int(gc[0]) > 0 and not is_egg(h):
+        return int(gc[1]) / int(gc[0])
     one_in = 8192 / rolls(h)
     if method_key(h.get("method")) == "radar" and chain >= 20:
         t = min(1.0, (chain - 20) / 20)
@@ -162,6 +170,7 @@ class Store:
             base["hunt"]["settings_from_st"] = bool(old.get("st_run"))    # combats, charmes... : repris de Shiny Tracker
         base["paused"] = [_upgrade({**h, "status": "paused"}) for h in base.get("paused") or []]
         base["world"] = {**empty_state()["world"], **(base.get("world") or {})}
+        _fix_old_data(base)
         base["version"] = 2
         self.s = base
         self._read_shared()
@@ -208,10 +217,27 @@ class Store:
         return int((self.s.get("radar") or {}).get("chain") or 0)
 
     # ------------------------------------------------------------------ comptage (appelé par le compteur)
-    def _tick_time(self, h, now, limit=300):
+    def idle_limit(self) -> int:
+        """Pause auto du chrono : secondes sans rencontre après lesquelles le temps de chasse s'arrête (0 = jamais)."""
+        try:
+            return max(0, int((self.s.get("settings") or {}).get("idle_pause", IDLE_PAUSE_DEFAULT)))
+        except (TypeError, ValueError):
+            return IDLE_PAUSE_DEFAULT
+
+    def idle(self, now=None) -> bool:
+        """Vrai si la chasse tourne mais que le chrono est en pause auto (aucune rencontre depuis idle_limit secondes)."""
+        h, lim = self.s["hunt"], self.idle_limit()
+        if h.get("status") != "running" or is_egg(h) or not lim or not h.get("last"):
+            return False
+        return (now or time.time()) - h["last"] > lim
+
+    def _tick_time(self, h, now, limit=300, idle=None):
         gap = now - (h.get("last") or 0)
-        if 0 < gap < limit:                      # temps de chasse : seulement entre deux rencontres rapprochées
-            h["secs"] += int(gap)
+        if h.get("last") and gap > 0:
+            if idle:                             # pause auto : au plus « idle » secondes comptées entre deux rencontres
+                h["secs"] += int(min(gap, idle))
+            elif gap < limit:                    # temps de chasse : seulement entre deux rencontres rapprochées
+                h["secs"] += int(gap)
         h["last"] = int(now)
 
     def encounter(self, sid, level=None, battle_start=False, now=None) -> None:
@@ -234,7 +260,7 @@ class Store:
                     h["target_seen"] += 1
                 if sid:
                     h["species"][sid] = h["species"].get(sid, 0) + 1
-                self._tick_time(h, now)
+                self._tick_time(h, now, idle=self.idle_limit())
             self.touch()
 
     def hatched(self, n: int = 1, now=None) -> None:
@@ -252,6 +278,9 @@ class Store:
     def set_chance(self, a: int, b: int) -> None:
         with self.lock:
             self.s["last_chance"] = [a, b]
+            h = self.s["hunt"]
+            if h.get("status") == "running" and not is_egg(h) and a > 0:
+                h["game_chance"] = [int(a), int(b), method_key(h.get("method"))]   # utilisée par odds() : la vraie chance du jeu
             self.touch()
 
     def radar(self, chain: int, sid) -> None:
@@ -351,6 +380,9 @@ class Store:
             cur = self.s["hunt"]
             if cur["count"]:
                 self.s["paused"].insert(0, {**cur, "status": "paused"})
+            if run.get("st_run"):                # d'autres copies de la même chasse Shiny Tracker : elles compteraient en double
+                self.s["paused"] = [r for r in self.s["paused"] if r.get("st_run") != run["st_run"]
+                                    or int(r.get("count") or 0) > int(run.get("count") or 0)]
             self.s["hunt"] = _upgrade({**new_hunt(), **run, "status": "running", "last": 0})
             self.touch(True)
 
@@ -476,6 +508,135 @@ class Store:
             # (l'ancien "save_pids", par PID seul, est gardé tel quel : il sert encore à compter les shinies échangés avant la mise à jour)
             self.touch(True)
         return new
+
+    def target_in_save(self, details: dict):
+        """Un shiny attrapé à la main (sans « ★ Capturé ! ») est dans la sauvegarde. Si c'est la cible de la chasse en cours OU d'une
+        chasse en pause (ex. une chasse par évolution sur la même herbe rare : Embrylex, Ymphect, Tyranocif), CETTE chasse est notée dans
+        l'historique (rencontres, temps) et repart à 0 avec la même cible et les mêmes réglages, sans s'arrêter : rien à relancer.
+        Les autres chasses ne bougent pas. Seulement un Pokémon à TOI (ton ID), rencontré le jour où la chasse a commencé ou après, et
+        pas déjà noté dans l'historique depuis ce jour-là. Réglages > « Remettre à 0 la chasse » permet de couper.
+        Retourne la dernière entrée d'historique ajoutée, ou None."""
+        if not details or not (self.s.get("settings") or {}).get("save_autoclose", True):
+            return None
+        with self.lock:
+            done = set(self.s.setdefault("save_target_pids", []))
+            got = None
+            for p in details.get("mons") or []:
+                sid = p.get("sid")
+                if not sid or p.get("pid") in done:
+                    continue
+                if details.get("tid") is not None and p.get("tid") != details["tid"]:
+                    continue                                   # échangé : pas trouvé pendant une de tes chasses
+                cur = self.s["hunt"]
+                if cur.get("target") == sid and cur.get("status") in ("running", "paused"):
+                    where, h = "hunt", cur
+                else:
+                    k = next((k for k, r in enumerate(self.s["paused"]) if r.get("target") == sid), None)
+                    if k is None:
+                        continue
+                    where, h = k, self.s["paused"][k]
+                if is_egg(h) or not h.get("count"):
+                    continue
+                st_ = time.localtime(h.get("started") or _now())
+                met = tuple(p.get("met_date") or (0, 0, 0))
+                if met < (st_.tm_year % 100, st_.tm_mon, st_.tm_mday):
+                    continue                                   # attrapé avant le début de cette chasse
+                done.add(p.get("pid"))
+                day0 = time.mktime((2000 + met[0], met[1], met[2], 0, 0, 0, 0, 0, -1))
+                if any(r.get("target") == sid and not r.get("lost") and (r.get("when") or 0) >= day0 for r in self.s["history"]):
+                    continue                                   # déjà noté (bouton Capturé ou bot) : rien à refaire
+                if where == "hunt":
+                    got = self.shiny_found(sid, source="jeu", place="sauvegarde du jeu")   # compteur à 0, la chasse continue
+                else:
+                    now = _now()
+                    got = {"target": sid, "count": h["count"], "battles": h.get("battles_n", 0), "method": METHODS[method_key(h["method"])][0],
+                           "odds": round(odds(h)), "when": now, "started": h.get("started"), "secs": h.get("secs", 0),
+                           "phase": False, "source": "jeu", "place": "sauvegarde du jeu"}
+                    self.s["history"].insert(0, got)
+                    self.add_dex(sid, source="jeu", when=now, count=h["count"])
+                    self.s["world"]["shinies"] += 1
+                    self.s["paused"][where] = new_hunt(sid, h["method"], battles=h.get("battles", "single"), charms=h.get("charms", 0),
+                                                       lure=h.get("lure", False), target_only=h.get("target_only", True),
+                                                       status="paused")
+                self.celebrate = {**got, "kind": "caught"}
+            self.s["save_target_pids"] = sorted(done)
+            if got:
+                self.touch(True)
+            return got
+
+    def battle_size(self, n: int) -> None:
+        """Un combat vient de commencer avec n Pokémon sauvages : la chasse lancée passe toute seule en combats simples (1) ou
+        doubles (2), même si elle avait été commencée autrement (les chances par combat suivent)."""
+        if n not in (1, 2):
+            return
+        with self.lock:
+            h = self.s["hunt"]
+            want = "double" if n == 2 else "single"
+            if h.get("status") == "running" and not is_egg(h) and h.get("battles") != want:
+                h["battles"] = want
+                self.touch(True)
+
+    # ------------------------------------------------------------------ chasse lancée toute seule sur herbe rare
+    @staticmethod
+    def same_family(a, b) -> bool:
+        if not a or not b:
+            return False
+        if a == b:
+            return True
+        from . import raregrass
+        return raregrass._root(a) == raregrass._root(b)
+
+    def auto_rare_after(self) -> int:
+        """Nombre de combats d'affilée sur la même herbe rare avant de lancer la chasse toute seule (0 = jamais)."""
+        st_ = self.s.get("settings") or {}
+        return 3 if st_.get("auto_rare", True) else 10 ** 9
+
+    def auto_rare(self, base, streak):
+        """Combats d'affilée sur l'herbe rare de « base » (streak : [(espèce de la case, [(espèce, niveau, début de combat, heure)])]).
+        Lance la chasse toute seule si rien ne tourne, ou si la chasse lancée est une chasse herbes rares d'une AUTRE famille :
+          - une chasse en pause de cette famille (Embrylex, Ymphect ou Tyranocif...) est reprise (la plus récente), sinon une
+            nouvelle chasse « Herbes rares » sur l'espèce de la case, avec tes derniers charmes / lure ;
+          - combats simples ou doubles : vu dans la série ;
+          - les rencontres de la série sont comptées dans cette chasse (et retirées de l'ancienne si elle tournait).
+        Jamais si la chasse lancée est d'une autre méthode (Poké Radar, Masuda...) ou de la même famille, ni si tu l'as mise en pause.
+        Retourne la chasse lancée, ou None."""
+        with self.lock:
+            if not (self.s.get("settings") or {}).get("auto_rare", True) or not base:
+                return None
+            h = self.s["hunt"]
+            st_ = h.get("status")
+            if st_ == "running":
+                if method_key(h.get("method")) != "rare" or not h.get("target") or self.same_family(h["target"], base):
+                    return None
+            elif st_ == "paused" and h.get("count"):
+                return None                                   # mise en pause par toi : on n'y touche pas
+            encs = [x for _b, lst in streak for x in lst]
+            if st_ == "running":                              # ces rencontres ne sont pas à l'ancienne chasse
+                for sid, _lv, start, _t in encs:
+                    h["count"] = max(0, h["count"] - 1)
+                    if start:
+                        h["battles_n"] = max(0, h.get("battles_n", 0) - 1)
+                    if sid and h["species"].get(sid):
+                        h["species"][sid] -= 1
+                        if not h["species"][sid]:
+                            del h["species"][sid]
+                    if sid and sid == h.get("target"):
+                        h["target_seen"] = max(0, h["target_seen"] - 1)
+            double = any(len(lst) >= 2 for _b, lst in streak)
+            k = next((i for i, r in enumerate(self.s["paused"])
+                      if method_key(r.get("method")) == "rare" and self.same_family(r.get("target"), base)), None)
+            if k is not None:
+                self.resume(k)
+                self.s["hunt"]["battles"] = "double" if double else "single"
+            else:
+                su = self.setup()
+                self.start_hunt(base, "rare", battles="double" if double else "single", charms=su.get("charms", 0),
+                                lure=su.get("lure", False), target_only=su.get("target_only", True))
+            self.s["hunt"]["auto"] = True
+            for sid, lv, start, t in encs:
+                self.encounter(sid, lv, battle_start=start, now=t)
+            self.touch(True)
+            return dict(self.s["hunt"])
 
     def add_dex(self, sid, source="manuel", when=None, count=None) -> None:
         if not sid:
@@ -648,6 +809,29 @@ class Store:
                                              started=int(c.get("run_started_unix") or _now()), origin="Shiny Tracker", **settings))
             self.s["st"]["runs"] = sorted(set(self.s["st"].get("runs") or []) | {run})
         return ""
+
+
+def _fix_old_data(base: dict) -> None:
+    """Corrige une fois les données écrites par les anciennes versions.
+    1) Combats doubles comptés en double (chaque Pokémon comptait pour un combat) : combats = rencontres / 2.
+    2) Copies d'une même chasse Shiny Tracker (même st_run) dans les chasses en pause : elles faisaient compter les mêmes
+       rencontres et le même temps deux ou trois fois dans le profil. On garde la plus avancée (la chasse en cours d'abord)."""
+    fixes = base.setdefault("fixes", [])
+    if "battles_x2" not in fixes:
+        for h in [base["hunt"]] + base["paused"] + list(base.get("ended") or []):
+            n = int(h.get("count") or 0)
+            if h.get("battles") == "double" and n and int(h.get("battles_n") or 0) > n * 0.75:
+                h["battles_n"] = (n + 1) // 2
+        fixes.append("battles_x2")
+    cur = base["hunt"]
+    best = {}
+    if cur.get("st_run"):
+        best[cur["st_run"]] = ("hunt", int(cur.get("count") or 0))
+    for k, r in enumerate(base["paused"]):
+        sr = r.get("st_run")
+        if sr and (sr not in best or (best[sr][0] != "hunt" and int(r.get("count") or 0) > best[sr][1])):
+            best[sr] = (k, int(r.get("count") or 0))
+    base["paused"] = [r for k, r in enumerate(base["paused"]) if not r.get("st_run") or best.get(r["st_run"], (k,))[0] == k]
 
 
 # ---------------------------------------------------------------------- lecture du format de Shiny Tracker

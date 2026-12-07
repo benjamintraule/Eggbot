@@ -129,8 +129,19 @@ def prefetch_all(delay: float = 0.15) -> None:
     threading.Thread(target=work, name="tracker-anim-tout", daemon=True).start()
 
 
-def frames(path, size, master=None):
-    """[(PhotoImage, durée ms)] : toutes les images du GIF, recadrées ensemble et mises à la taille `size` (carré, centrées)."""
+def solid_alpha(im):
+    """Transparence en tout ou rien (pixel visible ou invisible, jamais à moitié). Sous Windows, Tk mélange les pixels à moitié
+    transparents avec ce qui est déjà dessiné : au tout premier affichage d'un canvas, rien n'est encore dessiné et le mélange
+    donne du NOIR (le carré noir qui cachait l'anneau du compteur). Tout ou rien = pas de mélange, plus de carré noir."""
+    a = im.getchannel("A").point(lambda v: 255 if v >= 110 else 0)
+    im = im.copy()
+    im.putalpha(a)
+    return im
+
+
+def frames(path, size, master=None, solid=False):
+    """[(PhotoImage, durée ms)] : toutes les images du GIF, recadrées ensemble et mises à la taille `size` (carré, centrées).
+    solid=True : transparence en tout ou rien (voir solid_alpha)."""
     if Image is None:
         return []
     try:
@@ -165,6 +176,8 @@ def frames(path, size, master=None):
             fr = fr.resize((max(1, round(fr.width * k)), max(1, round(fr.height * k))), Image.NEAREST if k >= 1 else Image.LANCZOS)
             sq = Image.new("RGBA", (size, size), (0, 0, 0, 0))
             sq.paste(fr, ((size - fr.width) // 2, (size - fr.height) // 2), fr)
+            if solid:
+                sq = solid_alpha(sq)
             out.append((ImageTk.PhotoImage(sq, master=master), d))
         return out
     except Exception:
@@ -174,8 +187,10 @@ def frames(path, size, master=None):
 class Animated:
     """Fait tourner un sprite animé dans un tk.Label. set(espèce) change de Pokémon ; tant que le GIF n'est pas là, image fixe."""
 
-    def __init__(self, label: tk.Label, images, size=64, shiny=True):
-        self.l, self.images, self.size, self.shiny = label, images, size, shiny
+    def __init__(self, label: tk.Label, images, size=64, shiny=True, solid=None):
+        if solid is None:                                # sprite posé sur un canvas : transparence en tout ou rien (carré noir)
+            solid = isinstance(label, CanvasImage)
+        self.l, self.images, self.size, self.shiny, self.solid = label, images, size, shiny, solid
         self.sid, self.fr, self.i, self._job, self._retry = None, [], 0, None, 0
         self._memo = {}
 
@@ -193,12 +208,12 @@ class Animated:
         fr = self._memo.get(key)
         if fr is None:
             p = gif_path(sid, self.shiny) if sid else None
-            fr = frames(p, self.size, getattr(self.l, "cv", self.l)) if p else []
+            fr = frames(p, self.size, getattr(self.l, "cv", self.l), solid=self.solid) if p else []
             if fr:
                 self._memo = {key: fr}                   # une seule animation gardée en mémoire par label
         self.fr = fr
         if not fr:
-            img = self.images.get(sid, self.size, shiny=self.shiny) if sid else None
+            img = self.images.get(sid, self.size, shiny=self.shiny, solid=self.solid) if sid else None
             try:
                 self.l.configure(image=img or "")
                 self.l.image = img
@@ -218,7 +233,7 @@ class Animated:
                 img, _d = self.fr[(self.i - 1) % len(self.fr)]
                 self.l.configure(image=img)
             elif self.sid:
-                img = self.images.get(self.sid, self.size, shiny=self.shiny)
+                img = self.images.get(self.sid, self.size, shiny=self.shiny, solid=self.solid)
                 self.l.configure(image=img or "")
         except tk.TclError:
             pass

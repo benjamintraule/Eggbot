@@ -406,7 +406,7 @@ class HuntPage:
                            f"  ·  {P.METHODS[h['method']][0]}" + (f" · {fmt_t(h.get('secs'))}" if h.get("secs") else ""),
                  bg=T["panel"], fg=T["text"], font=(FONT_B, 11), anchor="w")).pack(fill="x")
         brow.pack(fill="x", padx=14, pady=(2, 6))
-        if h.get("st_run"):
+        if h.get("st_run") and (self.st.s.get("settings") or {}).get("st_sync", False):
             warn = self.st.st_paused_warning()
             fit(tk.Label(self.cur, text=warn or "Synchronisée avec Shiny Tracker", bg=T["panel"], fg=T["amber"] if warn else T["faint"],
                      font=(FONT, 9), anchor="w"), pad=28).pack(fill="x", padx=14, pady=(0, 10))

@@ -353,7 +353,7 @@ class ProfilePage:
             fit(tk.Label(tx, text=name, bg=bg, fg=T["text"] if on else T["dim"], font=(FONT_B, 10), anchor="w"), wrap=False).pack(fill="x")
             tname = ("Obtenu" if len(tiers) == 1 else PR.TIER_NAMES[tier]) if on else "Pas encore"
             fit(tk.Label(tx, text=tname + " · " + desc, bg=bg, fg=col if on else T["faint"], font=(FONT, 8), anchor="w"),
-                wrap=False).pack(fill="x")
+                pad=2).pack(fill="x")                    # se replie sur 2 lignes au lieu d'être coupée (« Attraper son pre... »)
             bar = tk.Canvas(tx, height=6, bg=bg, highlightthickness=0)
             bar.pack(fill="x", pady=(3, 0))
             prev = tiers[tier] if (on and len(tiers) > 1 and tier < len(tiers)) else 0

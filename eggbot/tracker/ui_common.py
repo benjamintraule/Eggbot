@@ -65,10 +65,10 @@ class Images:
                 return p
         return None if not shiny else self._path(sid, False)        # pas de shiny : le sprite normal plutôt que rien
 
-    def get(self, sid, size=64, silhouette=False, shiny=True):
+    def get(self, sid, size=64, silhouette=False, shiny=True, solid=False):
         if ImageTk is None or not sid:
             return None
-        key = (sid, size, silhouette, shiny)
+        key = (sid, size, silhouette, shiny, solid)
         if key in self.cache:
             return self.cache[key]
         img = None
@@ -86,6 +86,9 @@ class Images:
                     im.putalpha(a)
                 sq = Image.new("RGBA", (max(size, im.width), max(size, im.height)), (0, 0, 0, 0))
                 sq.paste(im, ((sq.width - im.width) // 2, (sq.height - im.height) // 2))
+                if solid:                                  # sprite posé sur un canvas (compteur) : pas de carré noir sous Windows
+                    from .anim import solid_alpha
+                    sq = solid_alpha(sq)
                 img = ImageTk.PhotoImage(sq, master=self.master)
             except Exception:
                 img = None
@@ -105,31 +108,220 @@ class Images:
         return self.cache[key]
 
 
+def anim_on() -> bool:
+    """Interrupteur « Animations » du HUD (Outils > Affichage) : coupé = tout s'affiche directement, sans effet."""
+    try:
+        from ..config import RUNTIME
+        return bool(RUNTIME.get("anim", True))
+    except Exception:
+        return True
+
+
+def _rgb(c):
+    c = str(c).lstrip("#")
+    if len(c) == 3:
+        c = "".join(x * 2 for x in c)
+    try:
+        return tuple(int(c[k:k + 2], 16) for k in (0, 2, 4))
+    except ValueError:
+        return (40, 36, 70)
+
+
+def mix(a, b, t: float) -> str:
+    """Couleur entre a et b (t = 0 -> a, 1 -> b)."""
+    ra, rb = _rgb(a), _rgb(b)
+    t = max(0.0, min(1.0, t))
+    return "#%02x%02x%02x" % tuple(round(x + (y - x) * t) for x, y in zip(ra, rb))
+
+
+_PILL = {}
+_FONTS = {}
+
+
+def _pill(w, h, fill, fill2=None, edge=None, radius=None):
+    """Fond de bouton arrondi (anti-crénelé, dégradé gauche -> droite si fill2), en cache. Les coins sont transparents."""
+    key = (w, h, fill, fill2, edge, radius)
+    img = _PILL.get(key)
+    if img is not None:
+        return img
+    if ImageTk is None or w < 2 or h < 2:
+        return None
+    from PIL import ImageDraw
+    k = 3                                                  # dessiné 3x plus grand puis réduit : bords lisses
+    W, H = w * k, h * k
+    r = (radius if radius is not None else min(h // 2, 9)) * k
+    a, b = _rgb(fill), _rgb(fill2 or fill)
+    if fill2:
+        grad = Image.new("RGBA", (W, 1))
+        for x in range(W):
+            t = x / max(1, W - 1)
+            grad.putpixel((x, 0), tuple(round(p + (q - p) * t) for p, q in zip(a, b)) + (255,))
+        body = grad.resize((W, H))
+    else:
+        body = Image.new("RGBA", (W, H), a + (255,))
+    mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), radius=r, fill=255)
+    out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    out.paste(body, (0, 0), mask)
+    if edge:                                               # liseré fin (survol / bouton actif)
+        ImageDraw.Draw(out).rounded_rectangle((0, 0, W - 1, H - 1), radius=r, outline=_rgb(edge) + (255,), width=k)
+    out = out.resize((w, h), Image.LANCZOS)
+    img = ImageTk.PhotoImage(out)
+    if len(_PILL) > 900:                                   # les boutons gardent leur image : vider le cache ne les efface pas
+        _PILL.clear()
+    _PILL[key] = img
+    return img
+
+
 class Button(tk.Label):
-    """Bouton plat aux couleurs du thème (survol, actif, désactivé)."""
+    """Bouton aux couleurs du thème : coins arrondis, dégradé pour les boutons d'accent, couleur qui glisse au survol, petit
+    « enfoncement » au clic. Même utilisation qu'avant (texte, command, set_active, configure(text=...))."""
+
+    STEPS = 6                                              # images par transition (≈ 100 ms)
 
     def __init__(self, master, text, command=None, accent=False, danger=False, small=False, width=None, big=False, bg=None):
         size = 9 if small else (12 if big else 10)
-        super().__init__(master, text=text, cursor="hand2", padx=7 if small else (16 if big else 10), pady=2 if small else (8 if big else 5),
-                         font=(FONT_B, size), width=width)
+        self._fnt = (FONT_B, size)
+        self._px, self._py = (9 if small else (18 if big else 13)), (3 if small else (9 if big else 6))
+        self._wchars = width
+        super().__init__(master, text=text, cursor="hand2", font=self._fnt, compound="center", bd=0, padx=0, pady=0,
+                         highlightthickness=0)
         self.command, self.accent, self.danger, self.active, self.base = command, accent, danger, False, bg
-        self.bind("<Button-1>", lambda e: self.command and self.command())
+        self._hover = self._down = False
+        self._t = 0.0                                      # 0 = repos, 1 = survolé (animé entre les deux)
+        self._job = None
+        self._img = None
+        self._alloc = None
+        self.bind("<Button-1>", self._press)
+        self.bind("<ButtonRelease-1>", self._release, add="+")
         self.bind("<Enter>", lambda e: self._paint(True))
         self.bind("<Leave>", lambda e: self._paint(False))
+        self.bind("<Configure>", self._resized, add="+")
         self._paint(False)
+
+    # --- taille
+    def _font(self):
+        f = _FONTS.get(self._fnt)
+        if f is None:
+            import tkinter.font as tkfont
+            f = _FONTS[self._fnt] = tkfont.Font(root=self._root(), font=self._fnt)
+        return f
+
+    def _natural(self):
+        f = self._font()
+        lines = str(self.cget("text")).split("\n") or [""]
+        tw = max(f.measure(x) for x in lines)
+        if self._wchars:
+            tw = max(tw, f.measure("0") * int(self._wchars))
+        return tw + 2 * self._px, f.metrics("linespace") * len(lines) + 2 * self._py
+
+    def _resized(self, e):
+        a = (e.width, e.height)
+        if a != self._alloc and self._img is not None and (e.width, e.height) != (self._img.width(), self._img.height()):
+            self._alloc = a
+            self._render()
+
+    # --- couleurs
+    def _colors(self):
+        """(fond au repos, fond survolé, 2e couleur du dégradé ou None, texte)."""
+        if self.accent or self.active:
+            return T["acc1"], mix(T["acc1"], "#ffffff", 0.18), T["acc2"], T["on_acc"]
+        base = self.base or T["row"]
+        fg = T["red"] if self.danger else T["text"]
+        if getattr(self, "muted", False) and not self.danger:
+            fg = T["faint"] if not self._hover else T["text"]
+        return base, T["row_hi"], None, fg
+
+    def _render(self):
+        try:
+            par = self.master.cget("bg")
+        except tk.TclError:
+            par = T["bg"]
+        rest, hov, grad, fg = self._colors()
+        t = self._t
+        fill = mix(rest, hov, t)
+        fill2 = mix(grad, mix(grad, "#ffffff", 0.18), t) if grad else None
+        if self._down:
+            fill = mix(fill, "#000000", 0.18)
+            fill2 = mix(fill2, "#000000", 0.18) if fill2 else None
+        edge = mix(T["line"], T["acc1"], t) if not grad else (mix(fill, "#ffffff", 0.25 * t) if t > 0.05 else None)
+        nw, nh = self._natural()
+        w, h = nw, nh
+        if self._alloc:                                    # place donnée par pack / grid (fill="x"...) : le bouton la remplit
+            w, h = max(nw, self._alloc[0]), max(nh, self._alloc[1])
+        img = _pill(int(w), int(h), fill, fill2, edge)
+        if img is None:                                    # sans Pillow : l'ancien bouton plat
+            tk.Label.configure(self, bg=fill, fg=fg, padx=self._px - 3, pady=self._py - 2)
+            return
+        self._img = img
+        tk.Label.configure(self, image=img, bg=par, fg=fg, activebackground=par)
+
+    def _paint(self, hover, animate=True):
+        self._hover = bool(hover)
+        target = 1.0 if hover else 0.0
+        if self._job:
+            try:
+                self.after_cancel(self._job)
+            except tk.TclError:
+                pass
+            self._job = None
+        if not (animate and anim_on()) or not self.winfo_ismapped():
+            self._t = target
+            self._render()
+            return
+
+        def step():
+            self._job = None
+            try:
+                if not self.winfo_exists():
+                    return
+            except tk.TclError:
+                return
+            d = target - self._t
+            self._t = target if abs(d) < 1 / self.STEPS + 1e-6 else self._t + (1 / self.STEPS if d > 0 else -1 / self.STEPS)
+            self._render()
+            if self._t != target:
+                self._job = self.after(16, step)
+        step()
+
+    def _press(self, _e=None):
+        self._down = True
+        self._render()
+        if self.command:
+            self.command()
+
+    def _release(self, _e=None):
+        try:
+            if self.winfo_exists():
+                self._down = False
+                self._render()
+        except tk.TclError:
+            pass
 
     def set_active(self, on: bool):
         self.active = on
-        self._paint(False)
+        self._paint(self._hover, animate=False)
 
-    def _paint(self, hover):
-        if self.accent or self.active:
-            bg, fg = (T["acc2"] if hover else T["acc1"]), T["on_acc"]
-        elif self.danger:
-            bg, fg = (T["row_hi"] if hover else (self.base or T["row"])), T["red"]
-        else:
-            bg, fg = (T["row_hi"] if hover else (self.base or T["row"])), T["text"]
-        self.configure(bg=bg, fg=fg)
+    def configure(self, cnf=None, **kw):
+        if isinstance(cnf, str):
+            return tk.Label.configure(self, cnf)
+        if cnf:
+            kw = {**cnf, **kw}
+        bg = kw.pop("bg", None) or kw.pop("background", None)
+        if bg:
+            self.base = bg
+        if "width" in kw:
+            self._wchars = kw.pop("width")
+        if "font" in kw:
+            self._fnt = kw["font"] if isinstance(kw["font"], tuple) else self._fnt
+        redraw = bool(bg) or "text" in kw or "font" in kw or "fg" in kw or "foreground" in kw
+        r = tk.Label.configure(self, **kw) if kw else None
+        if redraw:
+            self._alloc = None if "text" in kw else self._alloc       # nouveau texte : la taille repart de la taille naturelle
+            self._render()
+        return r
+
+    config = configure
 
 
 class Link(tk.Label):

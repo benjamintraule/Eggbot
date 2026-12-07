@@ -844,8 +844,8 @@ class MapPage:
                 if w["s"] == tgt:
                     t.tag_add("target", start, "end-1c")
         # objets ramassables de l'étage
-        if kind == "part":
-            items = [it for it in layers.layer(self.layer)["items"] if it[2] == key]
+        if kind == "part":                   # l'étage choisi peut être d'une autre vue que celle affichée (retour sur la grande carte)
+            items = [it for lk in layers.KEYS for it in layers.layer(lk).get("items", []) if it[2] == key]
             if items:
                 t.insert("end", f"\nOBJETS ({len(items)})\n", "h2")
                 for _x, _y, _z, name, need in items:

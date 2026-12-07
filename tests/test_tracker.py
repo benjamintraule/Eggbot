@@ -295,6 +295,159 @@ except ValueError:
 raw = sound._scaled(os.path.join(sound.DIR, "lagon.wav"), 50)
 check(raw[:4] == b"RIFF" and len(raw) > 10000, "musique : volume appliqué (wav valide)")
 
+# ---------------------------------------------------------------- corrections du 07/12
+from eggbot import gamelog as _GL
+from eggbot.tracker.logcounter import Counter as _Ctr
+
+
+class _FakeStore:
+    def __init__(self):
+        self.enc = self.bat = 0
+
+    def encounter(self, sid, lvl, battle_start=False, now=None):
+        self.enc += 1
+        self.bat += bool(battle_start)
+
+    def radar(self, *a):
+        pass
+
+    def battle_size(self, n):
+        pass
+
+
+_fs = _FakeStore()
+_c = _Ctr(_fs)
+for _l in ["DISPLAY  context field", "WILD     shiny chance 4 in 8192 for species 137 at level 35",
+           "WILD     shiny chance 4 in 8192 for species 137 at level 35", "DISPLAY  context battle", "DISPLAY  context field",
+           "WILD     shiny chance 4 in 8192 for species 233 at level 35", "DISPLAY  context battle", "DISPLAY  context field"]:
+    _e = _GL.parse_line("08:39:50 INFO  " + _l)
+    if _e:
+        _c.handle(_e)
+check(_fs.enc == 3 and _fs.bat == 2, "journal : combat double = 2 rencontres mais 1 seul combat")
+check(_GL.parse_line("09:00:00 INFO  UI       bag page: use item 431 (request 20431)") == ("radar",),
+      "journal : Poké Radar utilisé depuis le sac reconnu")
+_t = 1000.0
+_st2 = P.Store(os.path.join(tmp, "idle.json"), read_shared=False)
+_st2.start_hunt(None, method="full")
+for _g in (0, 4, 5, 60, 3):
+    _t += _g
+    _st2.encounter(1, 5, True, now=_t)
+check(_st2.hunt["secs"] == 22 and _st2.idle(now=_t + 11) and not _st2.idle(now=_t + 5),
+      "chrono : pause auto après 10 s sans rencontre")
+_d = {"hunt": {**P.new_hunt("FALINKS", "rare", battles="double", st_run=7, status="running"), "count": 100, "battles_n": 100},
+      "paused": [{**P.new_hunt("FALINKS", "rare", st_run=7), "count": 40}, {**P.new_hunt("DRATINI"), "count": 5}]}
+with open(os.path.join(tmp, "old.json"), "w", encoding="utf-8") as _f:
+    json.dump(_d, _f)
+_st3 = P.Store(os.path.join(tmp, "old.json"), read_shared=False)
+check(_st3.hunt["battles_n"] == 50 and [r["target"] for r in _st3.paused()] == ["DRATINI"],
+      "anciennes données : combats doubles corrigés, copie en double de la chasse retirée")
+
+# ---------------------------------------------------------------- shiny de la cible trouvé dans la sauvegarde / vraie chance du jeu
+import time as _time
+_st4 = P.Store(os.path.join(tmp, "save_target.json"), read_shared=False)
+_st4.start_hunt("FALINKS", method="rare", battles="double")
+for _i in range(10):
+    _st4.encounter("FALINKS", 30, battle_start=(_i % 2 == 0))
+_lt = _time.localtime()
+_today = (_lt.tm_year % 100, _lt.tm_mon, _lt.tm_mday)
+_det = {"tid": 111, "mons": [{"sid": "FALINKS", "pid": 5, "tid": 999, "met_date": _today},          # échangé : ignoré
+                              {"sid": "FALINKS", "pid": 6, "tid": 111, "met_date": (20, 1, 1)},    # trop ancien : ignoré
+                              {"sid": "DRAMPA", "pid": 7, "tid": 111, "met_date": _today}]}        # autre espèce : ignoré
+check(_st4.target_in_save(_det) is None and _st4.hunt["count"] == 10, "sauvegarde : shiny échangé / ancien / autre espèce ignorés")
+_det["mons"].append({"sid": "FALINKS", "pid": 8, "tid": 111, "met_date": _today})
+_e = _st4.target_in_save(_det)
+check(bool(_e) and _e["count"] == 10 and _st4.hunt["count"] == 0 and _st4.history()[0]["target"] == "FALINKS",
+      "sauvegarde : shiny de la cible attrapé à la main -> chasse terminée et notée")
+for _i in range(4):
+    _st4.encounter("FALINKS", 30, battle_start=True)
+check(_st4.target_in_save(_det) is None and _st4.hunt["count"] == 4, "sauvegarde : le même shiny ne ferme pas la chasse suivante")
+_st5 = P.Store(os.path.join(tmp, "chance.json"), read_shared=False)
+_st5.start_hunt("FALINKS", method="radar")
+_st5.set_chance(41, 8192)
+check(abs(P.odds(_st5.hunt) - 8192 / 41) < 1e-6, "chances : la vraie chance écrite par le jeu fait foi (radar, charmes...)")
+_st5.update_hunt(method="full")
+check(P.odds(_st5.hunt) == 4096, "chances : une chance lue avec une autre méthode n'est pas reprise")
+
+# une chasse par évolution sur la même herbe rare : le shiny d'une chasse EN PAUSE remet CETTE chasse à 0, la chasse lancée continue
+_st6 = P.Store(os.path.join(tmp, "evos.json"), read_shared=False)
+_st6.start_hunt("PUPITAR", method="rare")
+for _i in range(7):
+    _st6.encounter("PUPITAR", 30, battle_start=True)
+_st6.end_hunt()                                                    # Ymphect en pause (7 rencontres)
+_st6.start_hunt("LARVITAR", method="rare")
+for _i in range(5):
+    _st6.encounter("LARVITAR", 30, battle_start=True)
+_e6 = _st6.target_in_save({"tid": 1, "mons": [{"sid": "PUPITAR", "pid": 42, "tid": 1, "met_date": _today}]})
+_pp = [r for r in _st6.paused() if r["target"] == "PUPITAR"]
+check(bool(_e6) and _e6["count"] == 7 and _pp and _pp[0]["count"] == 0 and _st6.hunt["target"] == "LARVITAR"
+      and _st6.hunt["count"] == 5 and _st6.hunt["status"] == "running",
+      "sauvegarde : shiny d'une chasse en pause -> elle repart à 0, la chasse lancée continue")
+_e7 = _st6.target_in_save({"tid": 1, "mons": [{"sid": "LARVITAR", "pid": 43, "tid": 1, "met_date": _today}]})
+check(bool(_e7) and _st6.hunt["target"] == "LARVITAR" and _st6.hunt["count"] == 0 and _st6.hunt["status"] == "running",
+      "sauvegarde : shiny de la chasse lancée -> compteur à 0, la chasse continue (rien à relancer)")
+_st6.s["settings"]["save_autoclose"] = False
+_st6.encounter("LARVITAR", 30, battle_start=True)
+check(_st6.target_in_save({"tid": 1, "mons": [{"sid": "LARVITAR", "pid": 44, "tid": 1, "met_date": _today}]}) is None
+      and _st6.hunt["count"] == 1, "sauvegarde : réglage coupé -> la chasse ne bouge pas")
+
+# ---------------------------------------------------------------- chasse lancée toute seule sur herbe rare
+def _rare_battle(ctr, base, mons):
+    ctr.handle(("carte",))
+    ctr.handle(("herbe_rare", base))
+    for m in mons:
+        ctr.handle(("rencontre", m, 35))
+    ctr.handle(("combat",))
+
+
+_por, _por2 = 137, 233                                             # Porygon, Porygon2 (numéros du jeu)
+_st7 = P.Store(os.path.join(tmp, "auto.json"), read_shared=False)
+_c7 = _Ctr(_st7)
+_rare_battle(_c7, _por, [_por, _por])
+_rare_battle(_c7, _por, [_por2, _por2])                            # une évolution ne casse pas la série
+check(_st7.hunt["status"] != "running", "herbe rare auto : rien avant le 3e combat")
+_rare_battle(_c7, _por, [_por, _por])
+check(_st7.hunt["status"] == "running" and _st7.hunt["target"] == "PORYGON" and _st7.hunt["method"] == "rare"
+      and _st7.hunt["battles"] == "double" and _st7.hunt["count"] == 6 and _st7.hunt["battles_n"] == 3,
+      "herbe rare auto : 3e combat -> chasse Porygon lancée, doubles, les 3 combats comptés")
+_st7.end_hunt()                                                    # Porygon en pause
+_st7.start_hunt("FALINKS", method="radar")
+for _i in range(3):
+    _rare_battle(_c7, _por, [_por])
+check(_st7.hunt["target"] == "FALINKS", "herbe rare auto : une chasse Poké Radar n'est jamais touchée")
+_st7.update_hunt(method="rare")
+for _i in range(3):
+    _rare_battle(_c7, _por, [_por])
+check(_st7.hunt["target"] == "PORYGON" and _st7.hunt["count"] == 9
+      and [r for r in _st7.paused() if r["target"] == "FALINKS"][0]["count"] == 3,
+      "herbe rare auto : autre herbe -> la chasse en pause de la famille reprend, les rencontres retirées de l'ancienne")
+for _i in range(3):
+    _rare_battle(_c7, _por, [_por2])
+check(_st7.hunt["target"] == "PORYGON" and _st7.hunt["count"] == 12, "herbe rare auto : même famille -> la chasse continue")
+_st7.toggle_run()
+for _i in range(3):
+    _rare_battle(_c7, 621, [621])
+check(_st7.hunt["target"] == "PORYGON" and _st7.hunt["status"] == "paused", "herbe rare auto : chasse mise en pause par toi -> pas touchée")
+_st7.toggle_run()
+_st7.s["settings"]["auto_rare"] = False
+for _i in range(3):
+    _rare_battle(_c7, 621, [621])
+check(_st7.hunt["target"] == "PORYGON", "herbe rare auto : réglage coupé -> rien")
+check(_GL.parse_line("08:38:30 INFO  RARE     rare grass at 335,230: species 137 from 78 choices (route level 35)") == ("herbe_rare", 137),
+      "journal : case d'herbe rare reconnue")
+
+# solo / duo suivi combat par combat ; noms français des Pokémon modernes
+_st8 = P.Store(os.path.join(tmp, "solo.json"), read_shared=False)
+_c8 = _Ctr(_st8)
+_st8.start_hunt("FALINKS", method="rare", battles="double")
+_rare_battle(_c8, 621, [621])
+check(_st8.hunt["battles"] == "single", "combats : chasse commencée en doubles, relancée en simple -> passe en simples")
+_rare_battle(_c8, 621, [621, 621])
+check(_st8.hunt["battles"] == "double", "combats : de nouveau un combat double -> repasse en doubles")
+from eggbot.tracker import data as _D
+check([s["id"] for s in _D.find("Grenousse")][:1] == ["FROAKIE"] and [s["id"] for s in _D.find("hexadron")][:1] == ["FALINKS"]
+      and [s["id"] for s in _D.find("Froakie")][:1] == ["FROAKIE"] and [s["id"] for s in _D.find("ectoplasma")][:1] == ["GENGAR"],
+      "recherche : noms français des Pokémon modernes (Grenousse, Hexadron) en plus des noms anglais")
+
 print()
 print("TOUT EST OK" if not bad else f"{len(bad)} ECHEC(S)")
 sys.exit(1 if bad else 0)

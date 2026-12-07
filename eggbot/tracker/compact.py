@@ -52,7 +52,8 @@ class Compact:
         self._fx_t = 0
         self.frame.after(90, self._fx)
         self.sprite = CanvasImage(self.ring, item)
-        self.anim = Animated(self.sprite, win.img, size=60, shiny=True)
+        self.anim = Animated(self.sprite, win.img, size=60, shiny=True, solid=True)    # tout ou rien : pas de carré noir
+        self.ring.bind("<Map>", lambda e: self.ring.after(60, self._ring_repaint), add="+")
         self.ring.tag_bind(item, "<Button-1>", lambda e: self.st.hunt.get("target") and self.w.goto_dex(self.st.hunt["target"]))
         col = tk.Frame(mid, bg=bg)
         col.pack(side="left", fill="x", expand=True, padx=(8, 0))
@@ -95,6 +96,15 @@ class Compact:
         self.b_run = Button(btns, "❚❚", command=self.st.toggle_run, width=2)
         self.b_run.pack(side="left", padx=(0, 3))
         Button(btns, "★ Capturé !", accent=True, command=self.caught).pack(side="left", fill="x", expand=True)
+
+    def _ring_repaint(self):
+        """Le canvas vient d'apparaître : il est entièrement redessiné (fond, anneau puis sprite), au cas où Windows aurait
+        affiché le sprite avant le reste."""
+        try:
+            self.ring.configure(bg=self.ring.cget("bg"))
+            self.anim.redraw()
+        except tk.TclError:
+            pass
 
     # ------------------------------------------------------------------ aperçu (page Profil)
     def _target(self):
@@ -509,7 +519,12 @@ class Compact:
         running = h.get("status") == "running"
         self.dot.configure(fg=T["green"] if running else T["amber"])
         m = P.METHODS[h["method"]][0]
-        self.head.configure(text=(fmt_t(h.get("secs")) + " · " if h.get("secs") else "") + m + ("" if running else " · en pause"))
+        state = ""
+        if not running:
+            state = " · en pause"
+        elif self.st.idle():
+            state = " · ⏸ pause auto"            # aucune rencontre depuis quelques secondes : le chrono ne tourne plus
+        self.head.configure(text=(fmt_t(h.get("secs")) + " · " if h.get("secs") else "") + m + state)
         self.b_run.configure(text="❚❚" if running else "▶")
         chain = self.st.chain()
         o = P.odds(h, chain)
