@@ -443,7 +443,7 @@ class Compact:
 
     def size(self):
         self.frame.update_idletasks()
-        return self.W, max(200, self.frame.winfo_reqheight())
+        return self.W, max(200, self.frame.winfo_reqheight(), getattr(self, "overlay_h", 0) or 0)
 
     # ------------------------------------------------------------------ actions
     def open_full(self):
@@ -653,6 +653,12 @@ class _ShinyOverlay:
         f = compact.frame
         f.update_idletasks()
         W, H = max(240, f.winfo_width()), max(300, f.winfo_height())
+        compact.overlay_h = H                           # le compteur grandit le temps de l'annonce : les boutons du bas ne sont plus coupés
+        win._geom = None
+        try:
+            win.top.geometry(f"{max(win.top.winfo_width(), W)}x{H}")
+        except tk.TclError:
+            pass
         self.cv = cv = tk.Canvas(f, width=W, height=H, bg=T["panel"], highlightthickness=0)
         cv.place(x=0, y=0, relwidth=1, relheight=1)
         seen = entry.get("kind") == "seen"
@@ -665,7 +671,8 @@ class _ShinyOverlay:
         cv.create_text(W / 2, 192, text=data.name(sid) if sid else "Shiny", fill=T["text"], font=(FONT_B, 14))
         chips = [f"{fmt_n(entry.get('count'))} rencontres"]
         if entry.get("odds") and entry.get("count"):
-            chips.append(f"{entry['count'] / entry['odds']:.1f}× les chances".replace(".", ","))
+            x = entry['count'] / entry['odds']
+            chips.append(f"{x:.2f}× les chances".replace(".", ",") if x < 0.1 else f"{x:.1f}× les chances".replace(".", ","))
         cv.create_text(W / 2, 214, text="  ·  ".join(chips), fill=T["dim"], font=(FONT, 9))
         sub = "Attrape-le ! Il entre dans le dex à la capture." if seen else "Ajouté au shiny dex · la chasse repart à 0"
         cv.create_text(W / 2, 234, text=sub, fill=T["text"] if seen else T["faint"], font=(FONT_B if seen else FONT, 8), width=W - 20)
@@ -679,7 +686,8 @@ class _ShinyOverlay:
         self.conf = Confetti(cv, W, H, sty, n=45, frames=140)
         self.n, self.W = 0, W
         self._math = math
-        sound.play()
+        if not getattr(compact, "preview", False):      # aperçu (page Profil : confettis, styles...) : sans musique
+            sound.play()
         self._tick()
         cv.after(7000 if getattr(compact, "preview", False) else 45000, self.close)
 
@@ -704,6 +712,8 @@ class _ShinyOverlay:
         self.cv.after(33, self._tick)
 
     def close(self):
+        self.c.overlay_h = 0
+        self.c.w._geom = None                           # le compteur reprend sa taille normale
         try:
             self.cv.destroy()
         except tk.TclError:

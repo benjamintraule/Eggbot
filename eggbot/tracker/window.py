@@ -9,6 +9,7 @@ barre (ou F6) l'ouvre et le ferme. Il vit dans le thread tkinter du HUD : open_o
   page_map.py    carte de Sinnoh (images de la minimap du jeu) : molette = zoom, glisser = déplacer, clic = Pokémon du lieu
   page_dex.py    Pokédex complet (grille shiny + fiche de chaque Pokémon)
 """
+import os
 import time
 import tkinter as tk
 
@@ -73,6 +74,28 @@ def follow(root, game_rect=None, hud_shown=True, bar_h=None):
 def shown() -> bool:
     w = _win["w"]
     return bool(w and w.visible)
+
+
+def game_in_front() -> bool:
+    """Vrai si la fenêtre au premier plan est le jeu (titre « Platinum Together ») ou une fenêtre d'EggBot (HUD, tracker...).
+    Le tracker n'est « toujours au-dessus » que dans ce cas : si tu passes sur l'explorateur de fichiers, le navigateur...,
+    il passe derrière comme une fenêtre normale. Hors Windows (ou si on ne peut pas savoir) : vrai."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+        fg = u.GetForegroundWindow()
+        if not fg:
+            return True
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(fg, ctypes.byref(pid))
+        if pid.value == os.getpid():
+            return True
+        buf = ctypes.create_unicode_buffer(256)
+        u.GetWindowTextW(fg, buf, 256)
+        return "platinum together" in buf.value.lower()
+    except Exception:
+        return True
 
 
 def monitor_at(x, y, default):
@@ -198,6 +221,8 @@ class TrackerWindow:
         self._rail = rail
         self._ind = tk.Frame(rail, bg=T["acc1"], width=3, height=0)     # petit trait d'accent qui glisse vers l'onglet choisi
         self._ind_y = None
+        self._ind_target = self._ind_job = None
+        rail.bind("<Configure>", lambda e: self._slide_ind(), add="+")    # la barre change de taille : le trait suit
         for key, icon, lab in (("hunt", "★", "Chasse"), ("rare", "✿", "Herbes rares"), ("map", "◎", "Carte"), ("dex", "▦", "Pokédex"), ("shiny", "✦", "Shiny dex"), ("boxes", "▣", "Boîtes PC"), ("profile", "♛", "Profil"),
                                ("settings", "⚙", "Réglages")):
             b = RailButton(rail, icon, lab, command=lambda k=key: self.show(k))
@@ -257,8 +282,12 @@ class TrackerWindow:
         if self._hud_shown:
             self.top.deiconify()
             if not was:
-                self._fade_in(0.15)
-            if self.hwnd:
+                # (plus de fondu : sous Windows, la transparence -alpha rend la fenêtre « en couches » et, quand elle revient à
+                # 100 %, Windows ne la redessine pas toujours : le compteur restait NOIR jusqu'au prochain rafraîchissement)
+                self.top.after(80, self._repaint_now)
+                self._ind_y = None                       # réapparition : le trait se replace directement sur l'onglet
+                self.top.after(60, self._slide_ind)
+            if self.hwnd and game_in_front():
                 keep_top(self.hwnd)
         self._bump_hud()
 
@@ -327,9 +356,14 @@ class TrackerWindow:
         if not self.top.winfo_ismapped():
             self.top.deiconify()
         now = time.time()
-        if self.hwnd and now - self._top_t > 0.5:            # reste au-dessus du jeu, comme le HUD
+        if now - self._top_t > 0.3:                          # au-dessus du jeu, mais PAS des autres programmes (explorateur...)
             self._top_t = now
-            keep_top(self.hwnd)
+            front = game_in_front()
+            if front != getattr(self, "_is_top", True):
+                self._is_top = front
+                self.top.attributes("-topmost", front)
+            if front and self.hwnd:
+                keep_top(self.hwnd)
 
     # ------------------------------------------------------------------ déplacement à la souris (en-tête)
     def draggable(self, *widgets):
@@ -394,38 +428,53 @@ class TrackerWindow:
             self.pages[page].frame.pack(fill="both", expand=True)
             self.pages[page].refresh(force=True)
 
-    def _slide_ind(self, b, _n=0):
-        """Le trait d'accent de la barre de gauche glisse jusqu'à l'onglet choisi (direct si les animations sont coupées)."""
+    def _slide_ind(self, b=None):
+        """Le trait d'accent de la barre de gauche glisse jusqu'à l'onglet choisi (direct si les animations sont coupées).
+        UNE seule animation à la fois : chaque appel remplace la précédente (avant, plusieurs tournaient en même temps et tiraient
+        le trait vers des onglets différents : il se posait au mauvais endroit et bougeait tout seul)."""
+        if b is not None:
+            self._ind_target = b
+        job = getattr(self, "_ind_job", None)
+        if job:
+            try:
+                self.top.after_cancel(job)
+            except tk.TclError:
+                pass
+        self._ind_job = None
+        self._ind_step(0)
+
+    def _ind_step(self, n):
         from .ui_common import anim_on
+        self._ind_job = None
+        b = getattr(self, "_ind_target", None)
         try:
             if b is None or not b.winfo_exists():
                 return
-            if not b.winfo_ismapped() or b.winfo_height() < 5:
-                if _n < 20:
-                    self.top.after(50, lambda: self._slide_ind(b, _n + 1))
+            if not b.winfo_ismapped() or b.winfo_height() < 5:         # pas encore affiché : on réessaie un peu plus tard
+                if n < 40:
+                    self._ind_job = self.top.after(50, lambda: self._ind_step(n + 1))
                 return
             ty, h = b.winfo_y() + 8, b.winfo_height() - 16
-            y = self._ind_y if (self._ind_y is not None and anim_on()) else ty
-            y += (ty - y) * 0.45
-            if abs(ty - y) < 1:
-                y = ty
+            if self._ind_y is None or not anim_on() or not self._ind.winfo_ismapped():
+                y = ty                                                # première fois / sans animations : directement à sa place
+            else:
+                y = self._ind_y + (ty - self._ind_y) * 0.45
+                if abs(ty - y) < 1:
+                    y = ty
             self._ind_y = y
-            self._ind.place(x=1, y=int(y), width=3, height=h)
+            self._ind.place(x=1, y=int(round(y)), width=3, height=max(4, h))
             self._ind.lift()
             if y != ty:
-                self.top.after(16, lambda: self._slide_ind(b, _n))
+                self._ind_job = self.top.after(16, lambda: self._ind_step(n))
         except tk.TclError:
             pass
 
-    def _fade_in(self, a=0.0):
-        """Apparition en fondu du panneau (Windows) ; sans animations : direct."""
-        from .ui_common import anim_on
+    def _repaint_now(self):
+        """Le panneau vient de réapparaître : tout est redessiné une fois posé (compteur compris)."""
         try:
-            if not anim_on() or a >= 1.0:
-                self.top.attributes("-alpha", 1.0)
-                return
-            self.top.attributes("-alpha", a)
-            self.top.after(16, lambda: self._fade_in(min(1.0, a + 0.16)))
+            self.top.update_idletasks()
+            if self.compact_on:
+                self._repaint_compact()
         except tk.TclError:
             pass
 

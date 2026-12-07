@@ -51,6 +51,29 @@ def keep_top(hwnd) -> None:
         pass
 
 
+def game_in_front() -> bool:
+    """Vrai si la fenêtre au premier plan est le jeu (titre « Platinum Together ») ou une fenêtre d'EggBot (HUD, tracker...).
+    Les fenêtres du bot ne sont « toujours au-dessus » que dans ce cas : sur l'explorateur de fichiers, le navigateur...,
+    elles passent derrière comme des fenêtres normales. Hors Windows (ou si on ne peut pas savoir) : vrai."""
+    try:
+        import ctypes
+        import os
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+        fg = u.GetForegroundWindow()
+        if not fg:
+            return True
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(fg, ctypes.byref(pid))
+        if pid.value == os.getpid():
+            return True
+        buf = ctypes.create_unicode_buffer(256)
+        u.GetWindowTextW(fg, buf, 256)
+        return "platinum together" in buf.value.lower()
+    except Exception:
+        return True
+
+
 def is_visible(hwnd) -> bool:
     """False si Windows considère la fenêtre comme cachée ou réduite (le HUD l'ignorerait sinon). True si on ne peut pas le savoir."""
     try:

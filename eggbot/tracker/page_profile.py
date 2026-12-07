@@ -294,8 +294,20 @@ class ProfilePage:
     # ------------------------------------------------------------------ affichage
     def refresh(self, force=False):
         stt = PR.stats(self.st)
-        sig = (stt["xp"], stt["level"], tuple(PR.settings(self.st)["showcase"]), PR.settings(self.st)["style"], PR.settings(self.st)["title"])
+        p0 = PR.settings(self.st)
+        # Ce qui change la MISE EN PAGE (niveau, style, titre, badges...) -> tout est redessiné. L'XP, les rencontres et les heures
+        # bougent à chaque rencontre pendant une chasse : avant, la page entière était reconstruite toutes les quelques secondes
+        # (saut d'image, glitch) ; maintenant seuls ces chiffres sont mis à jour, sans rien reconstruire.
+        try:
+            tiers = tuple(b[4] for b in PR.badges({**stt, "level": stt["level"]}))
+        except Exception:
+            tiers = ()
+        sig = (stt["level"], tuple(p0["showcase"]), p0["style"], p0["title"], p0.get("pseudo"), p0.get("avatar"), stt["shinies"],
+               stt["species"], tiers)
         if not force and self.stt and sig == getattr(self, "_sig", None):
+            if stt["xp"] != self.stt.get("xp") or stt["encounters"] != self.stt.get("encounters") or stt["hours"] != self.stt.get("hours"):
+                self.stt = stt
+                self._numbers()
             return
         self._sig = sig
         self.stt = stt
@@ -565,17 +577,46 @@ class ProfilePage:
             apply_theme(k)
         self._hud_rewards()
 
+    def _numbers(self):
+        """Mise à jour légère : seulement les chiffres qui bougent pendant une chasse (XP, barre, rencontres, heures)."""
+        stt, cv = self.stt, self.cv
+        try:
+            frac = 1.0 if stt["level"] >= PR.MAX_LEVEL else stt["xp_in"] / max(1, stt["xp_need"])
+            x0, bw = getattr(self, "_xpbar", (0, 0))
+            if bw:
+                cv.coords("xpbar", x0, 102, x0 + bw * frac, 112)
+            for tg in ("xptxt", "xptxt_sh"):
+                cv.itemconfigure(tg, text=PR.level_progress_text(stt))
+            vals = (("★", stt["shinies"]), ("▦", stt["species"]), ("∞", stt["encounters"]), ("◷", stt["hours"]))
+            for n_, (ic, v) in enumerate(vals):
+                for tg in (f"stat{n_}", f"stat{n_}_sh"):
+                    cv.itemconfigure(tg, text=f"{ic} {PR.fmt_big(v)}")
+        except tk.TclError:
+            pass
+        labs = getattr(self, "_xp_labs", None)
+        if labs and [k for k, _v in stt["xp_parts"]] == labs["keys"]:
+            for (_k, v), l in zip(stt["xp_parts"], labs["vals"]):
+                l.configure(text=f"{PR.fmt_big(v)} XP", fg=GOLD if v else T["dim"])
+            labs["total"].configure(text=f"Total : {PR.fmt_big(stt['xp'])} XP")
+        else:
+            self._xp()
+
     def _xp(self):
         for c in self.xpc.winfo_children():
             c.destroy()
         tk.Label(self.xpc, text="TON EXPÉRIENCE", bg=T["panel"], fg=T["acc1"], font=(FONT_B, 12), anchor="w").pack(fill="x", padx=16, pady=(12, 6))
+        vals = []
         for k, v in self.stt["xp_parts"]:
             r = tk.Frame(self.xpc, bg=T["panel"])
             r.pack(fill="x", padx=16, pady=1)
             tk.Label(r, text=k, bg=T["panel"], fg=T["text"], font=(FONT, 9), anchor="w").pack(side="left")
-            tk.Label(r, text=f"{PR.fmt_big(v)} XP", bg=T["panel"], fg=GOLD if v else T["dim"], font=(FONT_B, 9)).pack(side="right")
-        tk.Label(self.xpc, text=f"Total : {PR.fmt_big(self.stt['xp'])} XP", bg=T["panel"], fg=T["text"], font=(FONT_B, 10),
-                 anchor="w").pack(fill="x", padx=16, pady=(6, 2))
+            l = tk.Label(r, text=f"{PR.fmt_big(v)} XP", bg=T["panel"], fg=GOLD if v else T["dim"], font=(FONT_B, 9))
+            l.pack(side="right")
+            vals.append(l)
+        tot = tk.Label(self.xpc, text=f"Total : {PR.fmt_big(self.stt['xp'])} XP", bg=T["panel"], fg=T["text"], font=(FONT_B, 10),
+                       anchor="w")
+        tot.pack(fill="x", padx=16, pady=(6, 2))
+        self._xp_labs = {"keys": [k for k, _v in self.stt["xp_parts"]], "vals": vals, "total": tot}
         fit(tk.Label(self.xpc, text="Équilibrée selon la méthode : chasser rapporte environ 150 XP par heure, que ce soit en herbes rares, "
                                     "en promenade ou en Breed. Un shiny vaut 300 + 150 XP par heure de chasse qu'il demande en moyenne "
                                     "(un shiny d'œuf vaut donc bien plus qu'un shiny d'herbe rare). + 200 par nouvelle espèce, "
@@ -630,7 +671,9 @@ class ProfilePage:
             if kw.get("fill") not in (None, "#1b170d"):
                 sh = dict(kw)
                 sh["fill"] = "#000000"
-                sh.pop("tags", None)
+                tg = sh.pop("tags", None)
+                if tg:
+                    sh["tags"] = tg + "_sh"                    # l'ombre suit le texte quand les chiffres changent
                 cv.create_text(x + 1, y + 1, **sh)
             return cv.create_text(x, y, **kw)
 
@@ -640,18 +683,19 @@ class ProfilePage:
         txt(x0, 76, text=p["title"] or PR.title_for(stt["level"]), anchor="w", fill=tcol, font=(FONT_B, 12), tags="title")
         # niveau
         txt(W - 30, 40, text=f"SAISON {PR.SEASON} · NIVEAU", anchor="e", fill="#dddddd", font=(FONT_B, 9))
-        txt(W - 30, 72, text=str(stt["level"]), anchor="e", fill="#ffffff", font=(FONT_B, 30))
+        txt(W - 30, 72, text=str(stt["level"]), anchor="e", fill="#ffffff", font=(FONT_B, 30), tags="lvl")
         bw = W - 30 - x0
         cv.create_rectangle(x0, 102, x0 + bw, 112, fill=PR.lerp(grad[1], "#000000", 0.3), outline="")
         frac = 1.0 if stt["level"] >= PR.MAX_LEVEL else stt["xp_in"] / max(1, stt["xp_need"])
         cv.create_rectangle(x0, 102, x0 + bw * frac, 112, fill=tcol, outline="", tags="xpbar")
-        txt(x0, 124, text=PR.level_progress_text(stt), anchor="w", fill="#dddddd", font=(FONT, 9))
+        self._xpbar = (x0, bw)
+        txt(x0, 124, text=PR.level_progress_text(stt), anchor="w", fill="#dddddd", font=(FONT, 9), tags="xptxt")
         # stats
         items = (("★", PR.fmt_big(stt["shinies"]), "shinies"), ("▦", PR.fmt_big(stt["species"]), "espèces"),
                  ("∞", PR.fmt_big(stt["encounters"]), "rencontres"), ("◷", PR.fmt_big(stt["hours"]), "heures"))
         sx = x0
-        for ic, v, lab in items:
-            txt(sx, 154, text=f"{ic} {v}", anchor="w", fill="#ffffff", font=(FONT_B, 12))
+        for n_, (ic, v, lab) in enumerate(items):
+            txt(sx, 154, text=f"{ic} {v}", anchor="w", fill="#ffffff", font=(FONT_B, 12), tags=f"stat{n_}")
             txt(sx, 172, text=lab, anchor="w", fill="#cccccc", font=(FONT, 8))
             sx += max(110, bw // 4)
         # badges mis en avant
