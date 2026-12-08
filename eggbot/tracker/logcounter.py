@@ -123,6 +123,14 @@ class Counter:
             self.wild_burst = False
         elif kind == "carte":
             self.in_battle = self.wild_burst = False
+        elif kind == "menu":                             # le menu du tour est apparu : la prochaine action termine ce tour
+            self.await_action = True
+        elif kind == "action":
+            # Tour du combat (pour la Rapide Ball, ×4 au 1er tour seulement, et la Chrono Ball) : les animations d'ouverture
+            # du combat sont aussi des « move » dans le journal ; on ne compte donc un tour qu'après l'apparition du menu.
+            if getattr(self, "await_action", False):
+                self.await_action = False
+                self._set_turn(self._turn() + 1)
         elif kind == "herbe_rare":
             self.rare_next = data.from_internal(e[1])
         elif kind == "radar":
@@ -154,9 +162,21 @@ class Counter:
             self.wild_burst = not self.in_battle
             if start:
                 self._battle_starts(sid)
+                self._set_turn(1)                               # nouveau combat : 1er tour
+                self.await_action = False
             now = time.time()
             self.store.encounter(sid, e[2], battle_start=start, now=now)
             self._rare_streak(sid, e[2], start, now)
+
+    # ------------------------------------------------------------------ tour du combat (Rapide Ball, Chrono Ball)
+    def _turn(self) -> int:
+        d = getattr(self.store, "s", None)
+        return int(d.get("battle_turn") or 1) if isinstance(d, dict) else 1
+
+    def _set_turn(self, n: int) -> None:
+        d = getattr(self.store, "s", None)
+        if isinstance(d, dict):
+            d["battle_turn"] = int(n)
 
     # ------------------------------------------------------------------ chasse lancée toute seule sur herbe rare
     def _rare_streak(self, sid, level, start, now) -> None:

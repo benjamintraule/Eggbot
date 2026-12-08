@@ -45,6 +45,8 @@ _RADAR = re.compile(r"\b(?:Y wheel: used item|bag page: use item) 431\b")      #
 _CONTEXT = re.compile(r"\bDISPLAY\s+context (battle|field)\b")
 _CATCH = re.compile(r"\bCATCH\s+caught battler \d+ slot \d+ species (\d+)")
 _RARE_AT = re.compile(r"\bRARE\s+rare grass at \d+,\d+: species (\d+) from")      # Doux Parfum sur une herbe rare : espèce de la case
+_MENU = re.compile(r"\bUI\s+keys: a page\b")                                       # un menu s'ouvre (choix de l'action du tour...)
+_ACTION = re.compile(r"\b(?:BATTLE\s+move \d+ stood still|CATCH\s+ball \d+ from battler)")   # une action du tour se joue
 _EGG = re.compile(r"\bWISH\s+an Egg is waiting at the Day-Care")
 _names_cache = {}
 
@@ -103,6 +105,10 @@ def parse_line(line: str):
     m = _RARE_AT.search(line)
     if m:
         return ("herbe_rare", int(m.group(1)))
+    if _ACTION.search(line):
+        return ("action",)
+    if _MENU.search(line):
+        return ("menu",)
     if _EGG.search(line):
         return ("oeuf",)
     if _FAINT.search(line):

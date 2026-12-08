@@ -486,6 +486,21 @@ _full = _CC.top3("BELDUM", 30)[0][1]
 _low = _CC.top3("BELDUM", 30, hp_pct=29, status="sleep")[0][1]
 check(_low > _full * 2.5, f"capture : 29 % de PV + sommeil font bien monter les chances ({_full:.3f} -> {_low:.3f})")
 
+# tour du combat lu dans le journal : la Rapide Ball n'est conseillée qu'au 1er tour
+_st9 = P.Store(os.path.join(tmp, "tour.json"), read_shared=False)
+_c9 = _Ctr(_st9)
+for _l in ["WILD     shiny chance 4 in 8192 for species 128 at level 31", "DISPLAY  context battle",
+           "BATTLE   move 13 stood still 90 frames at its end", "UI       keys: a page"]:
+    _c9.handle(_GL.parse_line("11:02:05 INFO  " + _l))
+_t1 = _st9.s.get("battle_turn")
+for _l in ["UI       keys: a page", "BATTLE   move 399 stood still 116 frames at its end", "BATTLE   move 206 stood still 52 frames",
+           "UI       keys: a page", "CATCH    ball 2 from battler 2 at battler 1 (picked 1)"]:
+    _c9.handle(_GL.parse_line("11:02:41 INFO  " + _l))
+check(_t1 == 1 and _st9.s.get("battle_turn") == 3, f"combat : animations d'ouverture pas comptées, puis 2 tours joués (tour {_t1} -> {_st9.s.get('battle_turn')})")
+_b1 = [n for n, _p, _x in _CC.top3("TAUROS", 31, turn=1)]
+_b2 = [n for n, _p, _x in _CC.top3("TAUROS", 31, turn=2)]
+check(_b1[0] == "Rapide Ball" and "Rapide Ball" not in _b2[:1], f"capture : Rapide Ball en tête au 1er tour seulement ({_b1[0]} puis {_b2[0]})")
+
 print()
 print("TOUT EST OK" if not bad else f"{len(bad)} ECHEC(S)")
 sys.exit(1 if bad else 0)

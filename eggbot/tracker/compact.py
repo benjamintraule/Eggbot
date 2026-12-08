@@ -478,6 +478,11 @@ class Compact:
     def tick(self):
         self._pace()
         self._read_foe()
+        if self.st.s.get("pending"):                     # le tour du combat avance : la Rapide Ball ne vaut plus ×4 après le 1er
+            try:
+                self._ball_hint(self.st.hunt, self.st.s.get("last_encounter"))
+            except Exception:
+                pass
 
     def _read_foe(self):
         """Shiny en combat : toutes les 1,5 s, PV (%) et statut du shiny lus à l'écran (battlehud) -> les chances suivent.
@@ -613,7 +618,8 @@ class Compact:
     def _foe_text(self, foe):
         hp, stt = foe
         s = {"sleep": " · endormi / gelé", "para": " · paralysé / empoisonné / brûlé"}.get(stt, "")
-        return f"★ Shiny : {hp} % de PV{s} — chances de capture mises à jour"
+        t = int(self.st.s.get("battle_turn") or 1)
+        return f"★ Shiny · tour {t} : {hp} % de PV{s} — chances mises à jour"
 
     def _ball_hint(self, h, last):
         """Les 3 meilleures Balls (PV pleins, sans statut), SEULEMENT quand un shiny est en combat : sans shiny, on ne capture
@@ -624,7 +630,7 @@ class Compact:
             key = None
         else:
             lv = last[1] if last and last[0] == sid and last[1] else None
-            key = (sid, lv, getattr(self, "foe", None))
+            key = (sid, lv, getattr(self, "foe", None), int(self.st.s.get("battle_turn") or 1))
         tgt = sid
         if key == self._ball_key:
             return
@@ -633,7 +639,7 @@ class Compact:
         if key:
             from . import catchcalc
             hp, stt = key[2] if key[2] else (100, "none")
-            rows = catchcalc.top3(tgt, key[1], hp_pct=hp, status=stt)
+            rows = catchcalc.top3(tgt, key[1], hp_pct=hp, status=stt, turn=key[3])
             if key[2]:
                 self._say(self._foe_text(key[2]), T["acc1"])
         if not rows:

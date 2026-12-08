@@ -152,7 +152,7 @@ def advice(sid, level=None) -> str:
     return f"Ball : {b1[1]} au 1er tour ({_pct(b1[3])}) · ensuite {b2[1]} ({_pct(b2[3])})"
 
 
-def top3(sid, level=None, hp_pct=100.0, status="none") -> list:
+def top3(sid, level=None, hp_pct=100.0, status="none", turn=1) -> list:
     """Les 3 meilleures Balls pour la cible, pour le compteur : [(nom, chance, note)]. PV (en %) et statut lus à l'écran
     (battlehud) quand on les connaît, sinon PV pleins et sans statut.
     La Rapide Ball ne vaut ×4 qu'au 1er tour : elle est notée « 1er tour »."""
@@ -166,7 +166,7 @@ def top3(sid, level=None, hp_pct=100.0, status="none") -> list:
     if rate is None:
         return []
     _w, mult = world_setting()
-    rows = [r for r in table(rate, (inf.get("stats") or [50])[0], sp.get("types") or (), level=int(level or 30), turn=1, world=mult,
+    rows = [r for r in table(rate, (inf.get("stats") or [50])[0], sp.get("types") or (), level=int(level or 30), turn=int(turn or 1), world=mult,
                              hp_pct=hp_pct, status=status)
             if r[0] not in ("master", "safari")]
-    return [(name, p, "1er tour" if key == "rapide" else "") for key, name, _b, p in rows[:3]]
+    return [(name, p, "1er tour" if key == "rapide" and int(turn or 1) <= 1 else "") for key, name, _b, p in rows[:3]]
