@@ -65,6 +65,26 @@ def start():
         return None
 
 
+def _shiny_from_screen(s):
+    """Combat double avec 2 espèces différentes (herbe rare à évolutions : Anchwatt + Lampéroie) : l'étoile est sur la ligne du
+    nom du shiny ; le cadre du haut = la 1re ligne WILD du journal. Retourne l'espèce, ou None si on ne peut pas savoir."""
+    try:
+        bf = s.s.get("battle_foes") or []
+        if len(bf) != 2 or bf[0] == bf[1]:
+            return None
+        from .. import grasshunt as gh
+        from . import battlehud
+        rgb = gh._grab()
+        foes = battlehud.read(rgb)
+        stars = gh.battle_stars(rgb)
+        if len(foes) != 2 or not stars:
+            return None
+        f = battlehud.pick(foes, min(st_[1] for st_ in stars))
+        return bf[foes.index(f)] if f else None
+    except Exception:
+        return None
+
+
 def on_shiny(kind: str = "wild", place: str = "") -> None:
     """Appelée par les modes quand l'étoile shiny est vue. Ajoute l'espèce au shiny dex et clôt la chasse si c'est la cible."""
     try:
@@ -79,6 +99,7 @@ def on_shiny(kind: str = "wild", place: str = "") -> None:
                     pass
             last = s.s.get("last_encounter")
             sid = last[0] if last else None
+            sid = _shiny_from_screen(s) or sid             # combat double à 2 espèces : le cadre sous l'étoile dit laquelle
         from ..logger import log
         from . import data
         if kind == "wild":                           # pas encore à nous : il entre dans le dex à la CAPTURE (journal : « CATCH caught »)

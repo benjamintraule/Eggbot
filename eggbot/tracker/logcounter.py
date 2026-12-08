@@ -126,11 +126,18 @@ class Counter:
         elif kind == "menu":                             # le menu du tour est apparu : la prochaine action termine ce tour
             self.await_action = True
         elif kind == "action":
-            # Tour du combat (pour la Rapide Ball, ×4 au 1er tour seulement, et la Chrono Ball) : les animations d'ouverture
-            # du combat sont aussi des « move » dans le journal ; on ne compte donc un tour qu'après l'apparition du menu.
-            if getattr(self, "await_action", False):
+            # Tour du combat (pour la Rapide Ball, ×4 au 1er tour seulement, et la Chrono Ball). Les animations d'ouverture du
+            # combat (talents...) sont aussi des « move » dans le journal, dans les toutes premières secondes. Un tour est compté :
+            #  - à la 1re action après l'apparition d'un menu (« UI keys: a page »), quand le journal l'écrit ;
+            #  - sinon (pas toujours écrit, ex. sur une VM) : action au moins 6 s après le début du combat et 3 s après la
+            #    précédente (les actions d'un même tour s'enchaînent sans pause ; entre deux tours il faut choisir).
+            now = time.time()
+            t0 = getattr(self, "_battle_t0", 0.0)
+            last = getattr(self, "_last_act", 0.0)
+            if getattr(self, "await_action", False) or (t0 and now - t0 >= 6.0 and now - last >= 3.0):
                 self.await_action = False
                 self._set_turn(self._turn() + 1)
+            self._last_act = now
         elif kind == "herbe_rare":
             self.rare_next = data.from_internal(e[1])
         elif kind == "radar":
@@ -162,8 +169,15 @@ class Counter:
             self.wild_burst = not self.in_battle
             if start:
                 self._battle_starts(sid)
+                self._foes = []
+            if not self.in_battle or start:
+                self._foes = (getattr(self, "_foes", None) or []) + [sid]
+                d = getattr(self.store, "s", None)
+                if isinstance(d, dict):
+                    d["battle_foes"] = list(self._foes)
                 self._set_turn(1)                               # nouveau combat : 1er tour
                 self.await_action = False
+                self._battle_t0, self._last_act = time.time(), 0.0
             now = time.time()
             self.store.encounter(sid, e[2], battle_start=start, now=now)
             self._rare_streak(sid, e[2], start, now)

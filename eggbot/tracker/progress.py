@@ -436,12 +436,24 @@ class Store:
             self.touch(True)
             return p
 
+    def fix_pending(self, sid) -> None:
+        """Le shiny en attente est en fait cette espèce (lue à l'écran : le cadre sous l'étoile)."""
+        with self.lock:
+            p = self.s.get("pending")
+            if p and sid and p.get("sid") != sid:
+                p["sid"] = sid
+                tgt = self.s["hunt"].get("target")
+                p["phase"] = bool(tgt) and sid != tgt
+                self.touch(True)
+
     def caught(self, sid) -> dict:
         """Le journal du jeu dit qu'un Pokémon sauvage vient d'être attrapé. Si c'est le shiny en attente : shiny dex + historique."""
         with self.lock:
             p = self.s.get("pending")
-            if not p or (p.get("sid") and sid and p["sid"] != sid):
+            if not p:
                 return None
+            # Le shiny attendu peut avoir été mal deviné (combat double : la dernière rencontre du journal était l'AUTRE Pokémon,
+            # par ex. Anchwatt au lieu de Lampéroie) : le Pokémon capturé pendant ce combat fait foi.
             self.s["pending"] = None
             entry = self.shiny_found(sid or p.get("sid"), source=p.get("source", "bot"), place=p.get("place", ""))
             self.celebrate = {**entry, "kind": "caught"}

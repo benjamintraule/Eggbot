@@ -522,6 +522,15 @@ class Compact:
                         save_debug("tracker_combat")
                     except Exception:
                         pass
+            # combat double : le cadre sous l'étoile dit QUEL Pokémon est shiny (1re ligne WILD du journal = cadre du haut).
+            # Sur une herbe rare à évolutions, la dernière rencontre du journal peut être l'autre (Anchwatt au lieu de Lampéroie).
+            bf = self.st.s.get("battle_foes") or []
+            if f and len(foes) == 2 and len(bf) == 2 and bf[0] != bf[1]:
+                real = bf[foes.index(f)]
+                if real and real != (self.st.s.get("pending") or {}).get("sid"):
+                    self._foe_log(f"shiny corrigé d'après l'étoile : {data.name(real)}")
+                    self.st.fix_pending(real)
+                    self._ball_key = None
             if f:
                 foe = (f["hp"], f["status"])
                 if foe != getattr(self, "foe", None):
@@ -655,7 +664,8 @@ class Compact:
         if not sid:
             key = None
         else:
-            lv = last[1] if last and last[0] == sid and last[1] else None
+            bf = self.st.s.get("battle_foes") or []
+            lv = last[1] if last and last[1] and (last[0] == sid or sid in bf) else None    # même combat : même niveau
             key = (sid, lv, getattr(self, "foe", None), int(self.st.s.get("battle_turn") or 1))
         tgt = sid
         if key == self._ball_key:
@@ -780,7 +790,8 @@ class _ShinyOverlay:
         win = compact.w
         f = compact.frame
         f.update_idletasks()
-        W, H = max(240, f.winfo_width()), max(300, f.winfo_height())
+        # taille FIXE du compteur : si le grand menu était ouvert, le cadre mesurait encore sa hauteur (~800 px) -> écran géant, noir
+        W, H = int(getattr(compact, "W", 272) or 272), 300
         compact.overlay_h = H                           # le compteur grandit le temps de l'annonce : les boutons du bas ne sont plus coupés
         win._geom = None
         try:

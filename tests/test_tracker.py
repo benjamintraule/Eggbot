@@ -517,6 +517,39 @@ for _f in ("iv_page_ectoplasma.png", "dialogue_its_you.webp", "man_walking_above
         _fp.append(_f)
 check(not _fp, f"combat : hors du menu de combat (page IV, dialogue, carte), aucune lecture de PV {_fp}")
 
+# tour du combat SANS les lignes « UI keys » (VM) : compté au temps entre les actions
+import eggbot.tracker.logcounter as _LC
+_T = [1000.0]
+_real_time = _LC.time.time
+_LC.time.time = lambda: _T[0]
+try:
+    _st10 = P.Store(os.path.join(tmp, "tour_vm.json"), read_shared=False)
+    _c10 = _Ctr(_st10)
+    for _dt, _l in ((0, "WILD     shiny chance 4 in 8192 for species 602 at level 31"), (0, "WILD     shiny chance 4 in 8192 for species 603 at level 31"),
+                    (0, "DISPLAY  context battle"), (2, "BATTLE   move 13 stood still 90 frames"), (1, "BATTLE   move 13 stood still 90 frames"),
+                    (12, "BATTLE   move 399 stood still 116 frames"), (1, "BATTLE   move 206 stood still 52 frames"),
+                    (15, "CATCH    ball 2 from battler 2 at battler 1 (picked 1)")):
+        _T[0] += _dt
+        _c10.handle(_GL.parse_line("11:02:05 INFO  " + _l))
+    check(_st10.s.get("battle_turn") == 3, f"combat sans lignes de menu : intro ignorée, 2 tours comptés (tour {_st10.s.get('battle_turn')})")
+    check(_st10.s.get("battle_foes") == [_D.from_internal(602), _D.from_internal(603)],
+          "combat double : les 2 espèces du combat notées dans l'ordre du journal")
+finally:
+    _LC.time.time = _real_time
+# shiny mal deviné (l'autre Pokémon du combat double) : corrigé, et la capture fait foi
+_st11 = P.Store(os.path.join(tmp, "evo_shiny.json"), read_shared=False)
+_st11.start_hunt("TYNAMO", method="rare")
+_st11.encounter("TYNAMO", 31, battle_start=True)
+_st11.shiny_seen("TYNAMO", source="test")
+_st11.fix_pending("EELEKTRIK")
+check(_st11.s["pending"]["sid"] == "EELEKTRIK" and _st11.s["pending"]["phase"], "shiny corrigé d'après l'étoile : Lampéroie (phase de la chasse Anchwatt)")
+_st12 = P.Store(os.path.join(tmp, "evo_shiny2.json"), read_shared=False)
+_st12.start_hunt("TYNAMO", method="rare")
+_st12.encounter("TYNAMO", 31, battle_start=True)
+_st12.shiny_seen("TYNAMO", source="test")
+_e12 = _st12.caught("EELEKTRIK")
+check(bool(_e12) and _e12["target"] == "EELEKTRIK" and "EELEKTRIK" in _st12.dex(), "capture : le Pokémon attrapé fait foi (Lampéroie, pas Anchwatt)")
+
 print()
 print("TOUT EST OK" if not bad else f"{len(bad)} ECHEC(S)")
 sys.exit(1 if bad else 0)
