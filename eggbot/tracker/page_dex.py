@@ -138,7 +138,7 @@ class DexPage:
     # ================================================================== fiche
     def open_entry(self, sid):
         self.entry_sid = sid
-        self.sub = "over"
+        self.sub = "catch" if self.sub == "catch" else "over"      # l'onglet Capture reste ouvert d'un Pokémon à l'autre
         self.gridf.pack_forget()
         self.entryf.pack(fill="both", expand=True)
         self._entry()
@@ -248,13 +248,15 @@ class DexPage:
         # ---- sous-onglets
         tabs = tk.Frame(B, bg=T["bg"])
         tabs.pack(fill="x", pady=(0, 8))
-        for k, lab in (("over", "Aperçu"), ("evo", "Évolution"), ("where", "Où le trouver"), ("moves", "Attaques")):
+        for k, lab in (("over", "Aperçu"), ("evo", "Évolution"), ("where", "Où le trouver"), ("moves", "Attaques"),
+                       ("catch", "Capture")):
             b = Button(tabs, lab, command=lambda k=k: self._sub(k))
             b.pack(side="left", padx=(0, 4), fill="x", expand=True)
             b.set_active(k == self.sub)
         body = tk.Frame(B, bg=T["bg"])
         body.pack(fill="both", expand=True)
-        {"over": self._over, "evo": self._evo, "where": self._where, "moves": self._moves}[self.sub](body, sid, sp, inf)
+        {"over": self._over, "evo": self._evo, "where": self._where, "moves": self._moves,
+         "catch": self._catch}[self.sub](body, sid, sp, inf)
 
     def _view(self, shiny):
         self.shiny_view = shiny
@@ -263,6 +265,121 @@ class DexPage:
     def _sub(self, k):
         self.sub = k
         self._entry()
+
+    # ---- Chances de capture
+    def _catch(self, B, sid, sp, inf):
+        """Chances de capture avec chaque Ball : niveau, PV restants, statut et situation réglables (formule de Platine)."""
+        from . import catchcalc as CC
+        rate = inf.get("catch")
+        c = card(B)
+        c.pack(fill="x", pady=(0, 10))
+        tk.Label(c, text="Chances de capture", bg=T["panel"], fg=T["text"], font=(FONT_B, 12), anchor="w").pack(fill="x", padx=16, pady=(12, 2))
+        if rate is None:
+            tk.Label(c, text="Taux de capture inconnu pour ce Pokémon.", bg=T["panel"], fg=T["dim"], font=(FONT, 9), anchor="w").pack(
+                fill="x", padx=16, pady=(0, 14))
+            return
+        wname, wmult = CC.world_setting()
+        info_txt = f"Taux de capture {rate} / 255  ·  réglage du monde : {CC.WORLD_FR.get(wname, wname)}"
+        tk.Label(c, text=info_txt, bg=T["panel"], fg=T["dim"], font=(FONT, 9), anchor="w").pack(fill="x", padx=16)
+        o = getattr(self, "cc", None)
+        if not o:
+            o = self.cc = {"level": 30, "hp": 100, "one": False, "status": "none", "turn": 1, "night": False, "water": False,
+                           "caught": False}
+        res = tk.Frame(B, bg=T["bg"])
+
+        def show():
+            for w in res.winfo_children():
+                w.destroy()
+            rows = CC.table(rate, (inf.get("stats") or [50])[0], sp.get("types") or (), level=o["level"], hp_pct=o["hp"],
+                            one_hp=o["one"], status=o["status"], turn=o["turn"], night_or_cave=o["night"], underwater=o["water"],
+                            caught_before=o["caught"], world=wmult)
+            cr = card(res)
+            cr.pack(fill="x")
+            hm = CC.max_hp((inf.get("stats") or [50])[0], o["level"])
+            hn = 1 if o["one"] else max(1, round(hm * o["hp"] / 100))
+            tk.Label(cr, text=f"Niveau {o['level']}  ·  {hn} / {hm} PV  ·  {next(n for k, n, _m in CC.STATUS if k == o['status'])}",
+                     bg=T["panel"], fg=T["text"], font=(FONT_B, 10), anchor="w").pack(fill="x", padx=16, pady=(12, 6))
+            for key, name, bonus, p in rows:
+                r = tk.Frame(cr, bg=T["panel"])
+                r.pack(fill="x", padx=16, pady=2)
+                tk.Label(r, text=name, bg=T["panel"], fg=T["text"], font=(FONT_B if p >= 0.5 else FONT, 9), width=13, anchor="w").pack(side="left")
+                tk.Label(r, text="toujours" if bonus is None else f"×{bonus:g}".replace(".", ","), bg=T["panel"], fg=T["faint"],
+                         font=(FONT, 8), width=6, anchor="w").pack(side="left")
+                bar = tk.Canvas(r, height=10, bg=T["panel"], highlightthickness=0)
+                bar.pack(side="left", fill="x", expand=True, padx=8)
+                col = "#4ade80" if p >= 0.5 else ("#fbbf24" if p >= 0.1 else "#f87171")
+
+                def draw(_e=None, cv=bar, p=p, col=col):
+                    cv.delete("all")
+                    w = max(10, cv.winfo_width())
+                    cv.create_rectangle(0, 2, w, 8, fill=T["track"], outline="")
+                    cv.create_rectangle(0, 2, max(2, w * p), 8, fill=col, outline="")
+                bar.bind("<Configure>", draw)
+                pct = "100 %" if p >= 1 else (f"{p * 100:.1f} %".replace(".", ",") if p >= 0.01 else f"{p * 100:.2f} %".replace(".", ","))
+                need = CC.balls_needed(p)
+                avg = "" if p >= 1 else (f"≈ {need:.0f} lancers" if need < 1e6 else "")
+                tk.Label(r, text=avg, bg=T["panel"], fg=T["dim"], font=(FONT, 8), width=12, anchor="e").pack(side="right")
+                tk.Label(r, text=pct, bg=T["panel"], fg=col, font=(FONT_B, 9), width=8, anchor="e").pack(side="right")
+            tk.Label(cr, text="Formule de Platine (4e génération) : chances très proches de celles du jeu, Platinum Together ne publiant "
+                              "pas la sienne. « Lancers » = nombre moyen de Balls à prévoir.", bg=T["panel"], fg=T["faint"],
+                     font=(FONT, 8), anchor="w", wraplength=760, justify="left").pack(fill="x", padx=16, pady=(8, 12))
+
+        def setv(**kw):
+            o.update(kw)
+            paint()
+            show()
+
+        ctl = tk.Frame(c, bg=T["panel"])
+        ctl.pack(fill="x", padx=16, pady=(8, 14))
+        btns = {}
+
+        def row(label):
+            f = tk.Frame(ctl, bg=T["panel"])
+            f.pack(fill="x", pady=3)
+            tk.Label(f, text=label, bg=T["panel"], fg=T["faint"], font=(FONT, 8), width=12, anchor="w").pack(side="left")
+            return f
+
+        f = row("Niveau")
+        for d in (-10, -1):
+            Button(f, f"{d}", small=True, command=lambda d=d: setv(level=max(1, o["level"] + d))).pack(side="left", padx=(0, 3))
+        lv = tk.Label(f, text="", bg=T["panel"], fg=T["text"], font=(FONT_B, 11), width=4)
+        lv.pack(side="left")
+        for d in (1, 10):
+            Button(f, f"+{d}", small=True, command=lambda d=d: setv(level=min(100, o["level"] + d))).pack(side="left", padx=(3, 0))
+        f = row("PV restants")
+        for v, lab in ((100, "PV pleins"), (50, "50 %"), (20, "20 % (jaune)"), (10, "10 % (rouge)")):
+            btns[("hp", v)] = Button(f, lab, small=True, command=lambda v=v: setv(hp=v, one=False))
+            btns[("hp", v)].pack(side="left", padx=(0, 3))
+        btns[("one", True)] = Button(f, "1 PV (Faux-Chage)", small=True, command=lambda: setv(one=True))
+        btns[("one", True)].pack(side="left")
+        f = row("Statut")
+        for k, n, _m in CC.STATUS:
+            btns[("status", k)] = Button(f, n, small=True, command=lambda k=k: setv(status=k))
+            btns[("status", k)].pack(side="left", padx=(0, 3))
+        f = row("Situation")
+        for k, n in (("night", "Nuit ou grotte"), ("water", "Sous l'eau / pêche"), ("caught", "Déjà capturé")):
+            btns[(k, True)] = Button(f, n, small=True, command=lambda k=k: setv(**{k: not o[k]}))
+            btns[(k, True)].pack(side="left", padx=(0, 3))
+        f = row("Tour du combat")
+        Button(f, "-1", small=True, command=lambda: setv(turn=max(1, o["turn"] - 1))).pack(side="left", padx=(0, 3))
+        tv = tk.Label(f, text="", bg=T["panel"], fg=T["text"], font=(FONT_B, 11), width=4)
+        tv.pack(side="left")
+        Button(f, "+1", small=True, command=lambda: setv(turn=min(40, o["turn"] + 1))).pack(side="left", padx=(3, 3))
+        Button(f, "+10", small=True, command=lambda: setv(turn=min(40, o["turn"] + 10))).pack(side="left")
+        tk.Label(f, text="(Rapide Ball : 1er tour · Chrono Ball : plus c'est long, mieux c'est)", bg=T["panel"], fg=T["faint"],
+                 font=(FONT, 8)).pack(side="left", padx=8)
+
+        def paint():
+            lv.configure(text=str(o["level"]))
+            tv.configure(text=str(o["turn"]))
+            for (k, v), b in btns.items():
+                on = (o["one"] if k == "one" else (o[k] == v if k in ("hp", "status") else bool(o[k])))
+                if k == "hp":
+                    on = on and not o["one"]
+                b.set_active(on)
+        paint()
+        res.pack(fill="x")
+        show()
 
     # ---- Aperçu
     def _over(self, B, sid, sp, inf):

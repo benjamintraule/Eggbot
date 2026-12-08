@@ -448,6 +448,44 @@ check([s["id"] for s in _D.find("Grenousse")][:1] == ["FROAKIE"] and [s["id"] fo
       and [s["id"] for s in _D.find("Froakie")][:1] == ["FROAKIE"] and [s["id"] for s in _D.find("ectoplasma")][:1] == ["GENGAR"],
       "recherche : noms français des Pokémon modernes (Grenousse, Hexadron) en plus des noms anglais")
 
+# ---------------------------------------------------------------- chances de capture (fiche Pokédex)
+from eggbot.tracker import catchcalc as _CC
+check(abs(_CC.chance(3, 1.0, 100, 100) - 0.00416) < 0.0002, "capture : Terhal (taux 3), PV pleins, Poké Ball ≈ 0,42 %")
+check(_CC.chance(3, None, 100, 100) == 1.0 and _CC.chance(255, 2.0, 100, 1, 2.0) == 1.0, "capture : Master Ball et cas faciles = 100 %")
+check(_CC.chance(3, 2.0, 100, 1, 2.0) > _CC.chance(3, 1.0, 100, 100), "capture : PV bas + sommeil + Hyper Ball font monter la chance")
+check(_CC.ball_bonus("faiblo", level=5) == 3.5 and _CC.ball_bonus("faiblo", level=35) == 1.0 and _CC.ball_bonus("rapide", turn=1) == 4.0
+      and _CC.ball_bonus("chrono", turn=40) == 4.0 and _CC.ball_bonus("filet", types=["Water"]) == 3.0, "capture : bonus des Balls à condition")
+_wd = tempfile.mkdtemp()
+with open(os.path.join(_wd, "world.ini"), "w", encoding="utf-8") as _f:
+    _f.write("# CATCH RATE: normal / double / four_times / always. Now: double\ncatch_rate=2\n")
+check(_CC.world_setting(_wd) == ("double", 2.0) and _CC.world_setting(tempfile.mkdtemp()) == ("normal", 1.0),
+      "capture : réglage « taux de capture » du monde lu dans world.ini")
+
+check(_CC.advice("BELDUM", 30).startswith("Ball : Rapide Ball au 1er tour") and "ensuite Hyper Ball" in _CC.advice("BELDUM", 30),
+      "compteur : Ball conseillée pour la cible (Rapide Ball au 1er tour, puis Hyper Ball)")
+
+# ---------------------------------------------------------------- PV et statut du shiny lus à l'écran (chances de capture)
+from eggbot.tracker import battlehud as _BH
+from PIL import Image as _Img
+import numpy as _np
+_dd = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+_ta = _np.array(_Img.open(os.path.join(_dd, "combat_tauros_som_29pv.png")).convert("RGB"))
+_au = _np.array(_Img.open(os.path.join(_dd, "combat_audino_shiny.png")).convert("RGB"))
+_r = [(f["hp"], f["status"]) for f in _BH.read(_ta)]
+check(_r == [(100, "sleep"), (29, "none")], f"combat : Tauros endormi (SOM) à 100 % et Tauros à 29 % lus à l'écran {_r}")
+check([(f["hp"], f["status"]) for f in _BH.read(_au)] == [(100, "none"), (100, "none")], "combat : 2 Audino à 100 %, sans statut")
+_ok = True
+for _sz in ((1920, 1080), (960, 540), (1024, 768), (2560, 1080)):
+    _rs = _np.array(_Img.fromarray(_ta).resize(_sz, _Img.BILINEAR))
+    _ok = _ok and [(f["hp"], f["status"]) for f in _BH.read(_rs)] == [(100, "sleep"), (29, "none")]
+check(_ok, "combat : PV et statut lus à toutes les tailles et formats (16:9, 4:3, 21:9, petite fenêtre)")
+_fs = _BH.read(_ta)
+check(_BH.pick(_fs, _fs[1]["y"] - 40)["hp"] == 29 and _BH.pick(_fs, None) is None and _BH.pick(_fs[:1], None)["hp"] == 100,
+      "combat : le cadre du shiny = celui sous l'étoile")
+_full = _CC.top3("BELDUM", 30)[0][1]
+_low = _CC.top3("BELDUM", 30, hp_pct=29, status="sleep")[0][1]
+check(_low > _full * 2.5, f"capture : 29 % de PV + sommeil font bien monter les chances ({_full:.3f} -> {_low:.3f})")
+
 print()
 print("TOUT EST OK" if not bad else f"{len(bad)} ECHEC(S)")
 sys.exit(1 if bad else 0)

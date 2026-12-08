@@ -138,9 +138,9 @@ _PILL = {}
 _FONTS = {}
 
 
-def _pill(w, h, fill, fill2=None, edge=None, radius=None):
+def _pill(w, h, fill, fill2=None, edge=None, radius=None, icon=None, icol=None):
     """Fond de bouton arrondi (anti-crénelé, dégradé gauche -> droite si fill2), en cache. Les coins sont transparents."""
-    key = (w, h, fill, fill2, edge, radius)
+    key = (w, h, fill, fill2, edge, radius, icon, icol)
     img = _PILL.get(key)
     if img is not None:
         return img
@@ -165,6 +165,17 @@ def _pill(w, h, fill, fill2=None, edge=None, radius=None):
     out.paste(body, (0, 0), mask)
     if edge:                                               # liseré fin (survol / bouton actif)
         ImageDraw.Draw(out).rounded_rectangle((0, 0, W - 1, H - 1), radius=r, outline=_rgb(edge) + (255,), width=k)
+    if icon:                                               # icône dessinée (pause / lecture) : nette à toutes les tailles
+        dr = ImageDraw.Draw(out)
+        col = _rgb(icol or "#ffffff") + (255,)
+        s_ = min(W, H) * 0.42
+        cx, cy = W / 2, H / 2
+        if icon == "pause":
+            bw, gap = s_ * 0.30, s_ * 0.26
+            for x in (cx - gap / 2 - bw, cx + gap / 2):
+                dr.rounded_rectangle((x, cy - s_ / 2, x + bw, cy + s_ / 2), radius=bw / 2.2, fill=col)
+        elif icon == "play":
+            dr.polygon([(cx - s_ * 0.36, cy - s_ / 2), (cx - s_ * 0.36, cy + s_ / 2), (cx + s_ * 0.50, cy)], fill=col)
     out = out.resize((w, h), Image.LANCZOS)
     img = ImageTk.PhotoImage(out)
     if len(_PILL) > 900:                                   # les boutons gardent leur image : vider le cache ne les efface pas
@@ -179,7 +190,7 @@ class Button(tk.Label):
 
     STEPS = 6                                              # images par transition (≈ 100 ms)
 
-    def __init__(self, master, text, command=None, accent=False, danger=False, small=False, width=None, big=False, bg=None):
+    def __init__(self, master, text, command=None, accent=False, danger=False, small=False, width=None, big=False, bg=None, icon=None):
         size = 9 if small else (12 if big else 10)
         self._fnt = (FONT_B, size)
         self._px, self._py = (9 if small else (18 if big else 13)), (3 if small else (9 if big else 6))
@@ -187,6 +198,7 @@ class Button(tk.Label):
         super().__init__(master, text=text, cursor="hand2", font=self._fnt, compound="center", bd=0, padx=0, pady=0,
                          highlightthickness=0)
         self.command, self.accent, self.danger, self.active, self.base = command, accent, danger, False, bg
+        self.icon = icon                                   # "pause" / "play" : icône dessinée à la place du texte
         self._hover = self._down = False
         self._t = 0.0                                      # 0 = repos, 1 = survolé (animé entre les deux)
         self._job = None
@@ -249,7 +261,7 @@ class Button(tk.Label):
         w, h = nw, nh
         if self._alloc:                                    # place donnée par pack / grid (fill="x"...) : le bouton la remplit
             w, h = max(nw, self._alloc[0]), max(nh, self._alloc[1])
-        img = _pill(int(w), int(h), fill, fill2, edge)
+        img = _pill(int(w), int(h), fill, fill2, edge, icon=self.icon, icol=fg if self.icon else None)
         if img is None:                                    # sans Pillow : l'ancien bouton plat
             tk.Label.configure(self, bg=fill, fg=fg, padx=self._px - 3, pady=self._py - 2)
             return
@@ -312,9 +324,13 @@ class Button(tk.Label):
             self.base = bg
         if "width" in kw:
             self._wchars = kw.pop("width")
+        icon_changed = False
+        if "icon" in kw:
+            icon_changed = kw.get("icon") != self.icon
+            self.icon = kw.pop("icon")
         if "font" in kw:
             self._fnt = kw["font"] if isinstance(kw["font"], tuple) else self._fnt
-        redraw = bool(bg) or "text" in kw or "font" in kw or "fg" in kw or "foreground" in kw
+        redraw = bool(bg) or icon_changed or "text" in kw or "font" in kw or "fg" in kw or "foreground" in kw
         r = tk.Label.configure(self, **kw) if kw else None
         if redraw:
             self._alloc = None if "text" in kw else self._alloc       # nouveau texte : la taille repart de la taille naturelle

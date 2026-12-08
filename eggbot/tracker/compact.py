@@ -67,9 +67,22 @@ class Compact:
         self.ph = tk.Frame(f, bg=bg)
         self.ph_key = None
         self.last = fit(tk.Label(f, text="", bg=bg, fg=T["dim"], font=(FONT, 8), anchor="w"), pad=2)
-        self.last.pack(fill="x", padx=8, pady=(4, 0))
+        # (affichée seulement quand elle a un message : shiny en combat, « Encore ■ »...)
+        # les 3 meilleures Balls pour la cible, en gros (à la place de « Dernière rencontre »)
+        self.ballrow = tk.Frame(f, bg=bg)                 # posée au premier calcul (cachée sans cible ou en chasse aux œufs)
+        self.ballcells = []
+        for i in range(3):
+            cell = tk.Frame(self.ballrow, bg=T["row"], padx=6, pady=3)
+            cell.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 3, 0))
+            self.ballrow.columnconfigure(i, weight=1, uniform="ball")
+            n = tk.Label(cell, text="", bg=T["row"], fg=T["dim"], font=(FONT, 7), anchor="w")
+            n.pack(fill="x")
+            v = tk.Label(cell, text="", bg=T["row"], fg=T["text"], font=(FONT_B, 14), anchor="w")
+            v.pack(fill="x")
+            self.ballcells.append((cell, n, v))
+        self._ball_key = None
         # --- 3 tuiles
-        tiles = tk.Frame(f, bg=bg)
+        tiles = self.tiles_f = tk.Frame(f, bg=bg)
         tiles.pack(fill="x", padx=8, pady=(6, 0))
         self.t = []
         for i, lab in enumerate(("Chances", "L'auraient eu", "Rythme")):
@@ -93,7 +106,7 @@ class Compact:
         Button(btns, "−1", command=lambda: self.st.adjust(-1), width=2).pack(side="left", padx=(0, 3))
         self.b_plus = Button(btns, "+1", command=lambda: self.st.adjust(1), width=2)
         self.b_plus.pack(side="left", padx=(0, 3))
-        self.b_run = Button(btns, "❚❚", command=self.st.toggle_run, width=2)
+        self.b_run = Button(btns, "", command=self.st.toggle_run, width=3, icon="pause")      # icône dessinée, plus « ❚❚ »
         self.b_run.pack(side="left", padx=(0, 3))
         Button(btns, "★ Capturé !", accent=True, command=self.caught).pack(side="left", fill="x", expand=True)
 
@@ -456,7 +469,7 @@ class Compact:
             self.st.end_hunt()
             return
         self._end_armed = time.time()
-        self.last.configure(text="Encore ■ pour terminer la chasse (elle reste dans « En pause »)", fg=T["amber"])
+        self._say("Encore ■ pour terminer la chasse (elle reste dans « En pause »)", T["amber"])
 
     def caught(self):
         ShinyDialog(self.w, self.st.hunt.get("target"))
@@ -464,6 +477,36 @@ class Compact:
     # ------------------------------------------------------------------ affichage
     def tick(self):
         self._pace()
+        self._read_foe()
+
+    def _read_foe(self):
+        """Shiny en combat : toutes les 1,5 s, PV (%) et statut du shiny lus à l'écran (battlehud) -> les chances suivent.
+        Seulement dans le bot (capture du jeu) ; sinon PV pleins et sans statut, comme avant."""
+        import time as _t
+        p = self.st.s.get("pending")
+        if not p or self.preview:
+            self.foe = None
+            return
+        now = _t.time()
+        if now - getattr(self, "_foe_t", 0) < 1.5:
+            return
+        self._foe_t = now
+        try:
+            from .. import grasshunt as gh
+            from . import battlehud
+            rgb = gh._grab()
+            foes = battlehud.read(rgb)
+            if not foes:
+                return                                   # plus l'écran de combat (sac ouvert...) : on garde la dernière lecture
+            stars = gh.battle_stars(rgb)
+            f = battlehud.pick(foes, min(s[1] for s in stars) if stars else None)
+            if f:
+                foe = (f["hp"], f["status"])
+                if foe != getattr(self, "foe", None):
+                    self.foe = foe
+                    self._ball_hint(self.st.hunt, self.st.s.get("last_encounter"))
+        except Exception:
+            pass
 
     def _phases(self, h):
         sid = h.get("target")
@@ -525,7 +568,10 @@ class Compact:
         elif self.st.idle():
             state = " · ⏸ pause auto"            # aucune rencontre depuis quelques secondes : le chrono ne tourne plus
         self.head.configure(text=(fmt_t(h.get("secs")) + " · " if h.get("secs") else "") + m + state)
-        self.b_run.configure(text="❚❚" if running else "▶")
+        if getattr(self, "_run_icon", None) != running:            # en pause : ▶ violet qui invite à reprendre
+            self._run_icon = running
+            self.b_run.accent = not running
+            self.b_run.configure(icon="pause" if running else "play")
         chain = self.st.chain()
         o = P.odds(h, chain)
         n = P.progress_n(h)
@@ -556,23 +602,73 @@ class Compact:
         self._pace()
         self.w._geom = None                               # la hauteur a pu changer : le panneau se recale
 
+    def _say(self, text, fg=None):
+        """Ligne de message sous le compteur : visible seulement quand il y a quelque chose à dire."""
+        self.last.configure(text=text, fg=fg or T["dim"])
+        if text and not self.last.winfo_ismapped():
+            self.last.pack(fill="x", padx=8, pady=(4, 0), before=self.ballrow if self.ballrow.winfo_ismapped() else self.tiles_f)
+        elif not text and self.last.winfo_ismapped():
+            self.last.pack_forget()
+
+    def _foe_text(self, foe):
+        hp, stt = foe
+        s = {"sleep": " · endormi / gelé", "para": " · paralysé / empoisonné / brûlé"}.get(stt, "")
+        return f"★ Shiny : {hp} % de PV{s} — chances de capture mises à jour"
+
+    def _ball_hint(self, h, last):
+        """Les 3 meilleures Balls (PV pleins, sans statut), SEULEMENT quand un shiny est en combat : sans shiny, on ne capture
+        rien, la ligne reste cachée. Espèce = le shiny vu ; niveau = celui de la dernière rencontre avec cette espèce."""
+        p = self.st.s.get("pending")
+        sid = p.get("sid") if p else None
+        if not sid:
+            key = None
+        else:
+            lv = last[1] if last and last[0] == sid and last[1] else None
+            key = (sid, lv, getattr(self, "foe", None))
+        tgt = sid
+        if key == self._ball_key:
+            return
+        self._ball_key = key
+        rows = []
+        if key:
+            from . import catchcalc
+            hp, stt = key[2] if key[2] else (100, "none")
+            rows = catchcalc.top3(tgt, key[1], hp_pct=hp, status=stt)
+            if key[2]:
+                self._say(self._foe_text(key[2]), T["acc1"])
+        if not rows:
+            self.ballrow.pack_forget()
+            return
+        if not self.ballrow.winfo_ismapped():
+            self.ballrow.pack(fill="x", padx=8, pady=(4, 0), before=self.tiles_f)
+        for (cell, n, v), (name, p, note) in zip(self.ballcells, rows):
+            col = T["green"] if p >= 0.5 else (T["amber"] if p >= 0.1 else T["red"])
+            n.configure(text=name.replace(" Ball", "") + (" · 1er tour" if note else "").replace(" · 1er tour", " (1er)"))
+            pct = "100 %" if p >= 1 else (f"{p * 100:.1f} %" if p >= 0.01 else f"{p * 100:.2f} %").replace(".", ",")
+            v.configure(text=pct, fg=col)
+
     def _last(self, h):
+        try:
+            self._ball_hint(h, self.st.s.get("last_encounter"))
+        except Exception:
+            pass
         p = self.st.s.get("pending")
         if p:
-            self.last.configure(text=f"★ Shiny en combat : {data.name(p.get('sid'))} ! Il entre dans le dex à la capture.", fg=T["acc1"])
+            foe = getattr(self, "foe", None)
+            self._say(self._foe_text(foe) if foe else
+                      f"★ Shiny en combat : {data.name(p.get('sid'))} ! Il entre dans le dex à la capture.", T["acc1"])
             return
         last = self.st.s.get("last_encounter")
         tgt = h.get("target")
         if not last or not last[0] or not tgt:
-            self.last.configure(text="")
+            self._say("")
             return
         sid = last[0]
         rel = raregrass.relation(tgt, sid)
         txt = {"cible": "ta cible", "évolution": "évolution de ta cible", "pré-évolution": "pré-évolution de ta cible",
                "même famille": "même famille"}.get(rel, "autre Pokémon")
         col = {"cible": T["acc1"], "évolution": T["green"], "pré-évolution": T["green"], "même famille": T["green"]}.get(rel, T["dim"])
-        lv = f" Nv {last[1]}" if last[1] else ""
-        self.last.configure(text=f"Dernière rencontre : {data.name(sid)}{lv} · {txt}", fg=col)
+        self._say("")                    # « Dernière rencontre » remplacée par les 3 meilleures Balls
 
     def _pace(self):
         h = self.st.hunt
@@ -676,6 +772,19 @@ class _ShinyOverlay:
         cv.create_text(W / 2, 214, text="  ·  ".join(chips), fill=T["dim"], font=(FONT, 9))
         sub = "Attrape-le ! Il entre dans le dex à la capture." if seen else "Ajouté au shiny dex · la chasse repart à 0"
         cv.create_text(W / 2, 234, text=sub, fill=T["text"] if seen else T["faint"], font=(FONT_B if seen else FONT, 8), width=W - 20)
+        if seen and sid:                                 # shiny à attraper : les 3 meilleures Balls tout de suite (PV pleins, sans statut)
+            try:
+                from . import catchcalc
+                last = compact.st.s.get("last_encounter")
+                lv = last[1] if last and last[0] == sid else None
+                parts = []
+                for name, p, note in catchcalc.top3(sid, lv):
+                    pct = "100 %" if p >= 1 else (f"{p * 100:.1f} %" if p >= 0.01 else f"{p * 100:.2f} %").replace(".", ",")
+                    parts.append(f"{name.replace(' Ball', '')}{' (1er tour)' if note else ''} {pct}")
+                if parts:
+                    cv.create_text(W / 2, 252, text="  ·  ".join(parts), fill=GOLD, font=(FONT_B, 8), width=W - 16)
+            except Exception:
+                pass
         if getattr(compact, "preview", False):          # aperçu : pas de boutons, un clic ferme
             cv.bind("<Button-1>", lambda e: self.close())
         else:
