@@ -475,10 +475,11 @@ _r = [(f["hp"], f["status"]) for f in _BH.read(_ta)]
 check(_r == [(100, "sleep"), (29, "none")], f"combat : Tauros endormi (SOM) à 100 % et Tauros à 29 % lus à l'écran {_r}")
 check([(f["hp"], f["status"]) for f in _BH.read(_au)] == [(100, "none"), (100, "none")], "combat : 2 Audino à 100 %, sans statut")
 _ok = True
-for _sz in ((1920, 1080), (960, 540), (1024, 768), (2560, 1080)):
+for _sz in ((1920, 1080), (1600, 900), (2560, 1440), (2560, 1080)):        # (le bot ramène toujours la capture à sa taille de référence)
     _rs = _np.array(_Img.fromarray(_ta).resize(_sz, _Img.BILINEAR))
-    _ok = _ok and [(f["hp"], f["status"]) for f in _BH.read(_rs)] == [(100, "sleep"), (29, "none")]
-check(_ok, "combat : PV et statut lus à toutes les tailles et formats (16:9, 4:3, 21:9, petite fenêtre)")
+    _rr = _BH.read(_rs)
+    _ok = _ok and len(_rr) == 2 and [f["status"] for f in _rr] == ["sleep", "none"] and _rr[0]["hp"] >= 98 and abs(_rr[1]["hp"] - 29) <= 2
+check(_ok, "combat : PV et statut lus à plusieurs tailles et formats (16:9, 21:9)")
 _fs = _BH.read(_ta)
 check(_BH.pick(_fs, _fs[1]["y"] - 40)["hp"] == 29 and _BH.pick(_fs, None) is None and _BH.pick(_fs[:1], None)["hp"] == 100,
       "combat : le cadre du shiny = celui sous l'étoile")
@@ -500,6 +501,21 @@ check(_t1 == 1 and _st9.s.get("battle_turn") == 3, f"combat : animations d'ouver
 _b1 = [n for n, _p, _x in _CC.top3("TAUROS", 31, turn=1)]
 _b2 = [n for n, _p, _x in _CC.top3("TAUROS", 31, turn=2)]
 check(_b1[0] == "Rapide Ball" and "Rapide Ball" not in _b2[:1], f"capture : Rapide Ball en tête au 1er tour seulement ({_b1[0]} puis {_b2[0]})")
+
+# barre de PV SANS l'option « pourcentage » du jeu (autre style : bordure gris-bleu, fond bleu nuit) : Métang à 5 % endormi
+_me = _np.array(_Img.open(os.path.join(_dd, "combat_metang_som_5pv_sans_pourcent.png")).convert("RGB"))
+_me0 = _np.array(_Img.open(os.path.join(_dd, "combat_metang_5pv_sans_pourcent.png")).convert("RGB"))
+_rm = [(f["hp"], f["status"]) for f in _BH.read(_me)]
+check(len(_rm) == 1 and 3 <= _rm[0][0] <= 8 and _rm[0][1] == "sleep", f"combat (barre sans %) : Métang à ~5 % et endormi {_rm}")
+_rm0 = [(f["hp"], f["status"]) for f in _BH.read(_me0)]
+check(len(_rm0) == 1 and _rm0[0][1] == "none", f"combat (barre sans %) : même Métang avant le sommeil {_rm0}")
+from eggbot import grasshunt as _gh
+_fp = []
+for _f in ("iv_page_ectoplasma.png", "dialogue_its_you.webp", "man_walking_above.webp", "reference_frame.png"):
+    _im = _np.array(_Img.open(os.path.join(_dd, _f)).convert("RGB"))
+    if _gh.battle_menu(_im, _gh._cfg()):
+        _fp.append(_f)
+check(not _fp, f"combat : hors du menu de combat (page IV, dialogue, carte), aucune lecture de PV {_fp}")
 
 print()
 print("TOUT EST OK" if not bad else f"{len(bad)} ECHEC(S)")

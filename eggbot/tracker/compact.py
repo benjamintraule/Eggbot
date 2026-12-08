@@ -491,6 +491,7 @@ class Compact:
         p = self.st.s.get("pending")
         if not p or self.preview:
             self.foe = None
+            self._dbg_n = 0
             return
         now = _t.time()
         if now - getattr(self, "_foe_t", 0) < 1.5:
@@ -500,16 +501,41 @@ class Compact:
             from .. import grasshunt as gh
             from . import battlehud
             rgb = gh._grab()
+            if not gh.battle_menu(rgb, gh._cfg()):
+                return                                   # pas le menu de combat (sac, résumé, attaques...) : on garde la dernière lecture
             foes = battlehud.read(rgb)
             if not foes:
                 return                                   # plus l'écran de combat (sac ouvert...) : on garde la dernière lecture
             stars = gh.battle_stars(rgb)
             f = battlehud.pick(foes, min(s[1] for s in stars) if stars else None)
+            seen = (tuple((x["hp"], x["status"]) for x in foes), bool(stars), f["y"] if f else None)
+            if seen != getattr(self, "_foe_seen", None):   # chaque lecture différente est notée dans le journal du bot (diagnostic)
+                self._foe_seen = seen
+                self._foe_log("combat lu : " + ", ".join(f"{x['hp']} % {x['status']}" for x in foes)
+                              + f" · étoile {'vue' if stars else 'pas vue'} · shiny = "
+                              + (f"{f['hp']} % {f['status']}" if f else "cadre inconnu (PV pleins supposés)")
+                              + f" · image {rgb.shape[1]}x{rgb.shape[0]}")
+                self._dbg_n = getattr(self, "_dbg_n", 0) + 1
+                if self._dbg_n <= 4:                     # au plus 4 images par shiny
+                    try:                                 # image gardée pour comprendre une lecture ratée (dossier debug du bot)
+                        from ..vision import save_debug
+                        save_debug("tracker_combat")
+                    except Exception:
+                        pass
             if f:
                 foe = (f["hp"], f["status"])
                 if foe != getattr(self, "foe", None):
                     self.foe = foe
                     self._ball_hint(self.st.hunt, self.st.s.get("last_encounter"))
+        except Exception as e:
+            if not getattr(self, "_foe_err", False):     # une seule fois : pourquoi la lecture de l'écran ne marche pas
+                self._foe_err = True
+                self._foe_log(f"lecture de l'écran de combat impossible : {e!r}")
+
+    def _foe_log(self, msg):
+        try:
+            from ..logger import log
+            log("Tracker : " + msg)
         except Exception:
             pass
 

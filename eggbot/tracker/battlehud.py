@@ -29,48 +29,75 @@ def _fill_mask(img):
     return sat & (green | yellow | red)
 
 
+def _similar(a, b, tol):
+    return int(np.abs(a.astype(np.int16) - b.astype(np.int16)).max()) <= tol
+
+
 def bars(rgb):
-    """Barres de PV adverses : [(y, x0, x1, pct)] de haut en bas (y = milieu de la barre, en pixels)."""
+    """Barres de PV adverses : [(y, x0, x1, pct)] de haut en bas (y = milieu de la barre, en pixels).
+    On part de la partie REMPLIE (vert / jaune / rouge, d'une seule couleur), puis on suit le fond SOMBRE de la barre à sa droite,
+    quelle que soit sa couleur (vert-gris, bleu nuit... selon le style de cadre) : % = rempli / (rempli + fond).
+    Contrôles de forme : bord sombre de chaque côté, épaisseur d'une barre (ni un trait, ni un pan de ciel vert), longue."""
     H, W = rgb.shape[:2]
     zone = rgb[: int(H * 0.45), : int(W * 0.5)]
+    Z = zone.astype(np.int16)
     fill = _fill_mask(zone)
-    track = _near(zone, TRACK, 20)
-    frame = _near(zone, FRAME, 18)
-    inside = fill | track
+    dark = Z.max(axis=-1) <= 145                       # cadre, bordure, fond de barre : sombres
+    gap = max(3, int(W * 0.004))                       # trous tolérés (graduations, pixels lissés)
     rows = []
-    min_len = W * 0.12
-    gap = max(3, int(W * 0.004))                       # trous tolérés (graduations floues quand l'image est agrandie)
-    near = max(6, int(W * 0.004))
     for y in range(zone.shape[0]):
-        row_in, row_fr = inside[y], frame[y]
-        xs = np.flatnonzero(row_in)
-        if len(xs) < min_len:
+        xs = np.flatnonzero(fill[y])
+        if len(xs) < 2:
             continue
-        # la plus longue suite de pixels « barre », tolérant 2 px de trou
-        gaps = np.flatnonzero(np.diff(xs) > gap)
-        starts = np.r_[xs[0], xs[gaps + 1]]
-        ends = np.r_[xs[gaps], xs[-1]]
-        k = int(np.argmax(ends - starts))
-        x0, x1 = int(starts[k]), int(ends[k])
-        if x1 - x0 < min_len:
-            continue
-        if not (row_fr[max(0, x0 - near):x0].any() and row_fr[x1 + 1:x1 + 1 + near].any()):
-            continue                                   # pas bordée par le cadre : pas une barre de PV
-        f = np.flatnonzero(fill[y, x0:x1 + 1])
-        last = (x0 + int(f[-1]) + 1) if len(f) else x0
-        if len(f) and f.size < 0.5 * (last - x0):       # bout rempli trop « troué » : pas une barre
-            continue
-        rows.append((y, x0, x1, (last - x0) / max(1, x1 + 1 - x0)))
+        cut = np.flatnonzero(np.diff(xs) > gap)
+        for a, b in zip(np.r_[xs[0], xs[cut + 1]], np.r_[xs[cut], xs[-1]]):
+            a, b = int(a), int(b)
+            if b - a < max(2, W * 0.002):
+                continue
+            run = Z[y, a:b + 1][fill[y, a:b + 1]]
+            med = np.median(run, axis=0)
+            if (np.abs(run - med).max(axis=-1) <= 45).mean() < 0.7:
+                continue                               # plusieurs couleurs : pas une barre
+            if not dark[y, max(0, a - gap * 2):a].any():
+                continue                               # pas de bord sombre à gauche
+            ref_x = b + gap + 2
+            end = b
+            if ref_x < zone.shape[1] and not fill[y, ref_x] and dark[y, ref_x]:
+                ref = Z[y, ref_x]                       # fond de la barre (partie vide)
+                x, miss = b + 1, 0
+                while x < zone.shape[1]:
+                    if int(np.abs(Z[y, x] - ref).max()) <= 16:
+                        end, miss = x, 0
+                    elif miss < gap:
+                        miss += 1
+                    else:
+                        break
+                    x += 1
+                if end - b < W * 0.012:                 # juste le bord de la barre : elle est PLEINE (pas de fond visible)
+                    end = b
+            if end == b and not dark[y, b + 1:b + 1 + gap * 2].any():
+                continue                               # barre pleine : il faut un bord sombre à droite aussi
+            if end - a < W * 0.12:
+                continue                               # une barre de PV est longue
+            rows.append((y, a, end, (b + 1 - a) / max(1, end + 1 - a)))
     out = []                                           # lignes voisines = une barre
     for y, x0, x1, p in rows:
-        if out and y - out[-1]["y1"] <= 2 and abs(x0 - out[-1]["x0"]) <= W * 0.01:
+        if out and y - out[-1]["y1"] <= 2 and abs(x0 - out[-1]["x0"]) <= W * 0.015:
             o = out[-1]
-            o["y1"], o["ps"] = y, o["ps"] + [p]
+            o["y1"], o["ps"], o["x1"] = y, o["ps"] + [p], max(o["x1"], x1)
         else:
             out.append({"y0": y, "y1": y, "x0": x0, "x1": x1, "ps": [p]})
     res = []
     for o in out:
-        if o["y1"] - o["y0"] + 1 < max(3, H * 0.006):   # trop fin : un trait, pas une barre
+        th = o["y1"] - o["y0"] + 1
+        if th < max(3, H * 0.006) or th > H * 0.035:   # un trait, ou un pan de décor : pas une barre
+            continue
+        # au-dessus et au-dessous d'une barre : son cadre, sombre (pas le ciel ni l'herbe)
+        xa, xb = o["x0"], o["x1"] + 1
+        reach = max(3, int(H * 0.012))                  # le haut et le bas de la barre peuvent être d'un vert plus sombre
+        ok_up = any(dark[o["y0"] - t, xa:xb].mean() >= 0.6 for t in range(1, reach + 1) if o["y0"] - t >= 0)
+        ok_dn = any(dark[o["y1"] + t, xa:xb].mean() >= 0.6 for t in range(1, reach + 1) if o["y1"] + t < zone.shape[0])
+        if not (ok_up and ok_dn):
             continue
         ps = sorted(o["ps"])
         res.append(((o["y0"] + o["y1"]) // 2, o["x0"], o["x1"], ps[len(ps) // 2]))
