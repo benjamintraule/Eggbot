@@ -9,7 +9,7 @@ import time
 from ..config import *      # noqa: F401,F403
 from .. import modes, settings
 from . import placement as P
-from .draw import ScaledCanvas, game_in_front, give_focus_back, is_visible, keep_top, no_focus, scaled_font, take_focus
+from .draw import ScaledCanvas, FrontWatch, drop_top, game_in_front, give_focus_back, is_visible, keep_top, no_focus, scaled_font, take_focus
 
 _print = print
 
@@ -495,12 +495,14 @@ class Hub:
                         if v["tick"] % 4 == 0:                   # environ toutes les 0,5 s
                             # au-dessus du jeu (et des fenêtres du bot), mais PAS des autres programmes : sur l'explorateur de
                             # fichiers, le navigateur..., le HUD passe derrière comme une fenêtre normale ; retour au jeu = devant
-                            front = game_in_front()
-                            if front != v.get("top", True):
-                                v["top"] = front
-                                root.attributes("-topmost", front)
-                            if front and v["hwnd"]:
-                                keep_top(v["hwnd"])
+                            # (SetWindowPos sans activation : la fenêtre ne prend JAMAIS le focus au jeu ; « non » après 2 s seulement)
+                            front = v.setdefault("fw", FrontWatch()).front()
+                            if v["hwnd"]:
+                                if front:
+                                    keep_top(v["hwnd"])
+                                elif v.get("top", True):
+                                    drop_top(v["hwnd"])
+                            v["top"] = front
                         if v["hwnd"] and v["tick"] % 8 == 0 and v["shown"]:
                             # auto-réparation : Windows l'a caché / réduit sans qu'on l'ait demandé, ou il est sorti de l'écran -> on le remet
                             if not is_visible(v["hwnd"]):

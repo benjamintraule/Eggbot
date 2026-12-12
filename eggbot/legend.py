@@ -111,7 +111,10 @@ def _force_foreground(hwnd: int) -> bool:
 
 def _focus_game():
     """Met la fenêtre du jeu au premier plan pour une vraie combinaison de touches (Ctrl+R).
-    Renvoie (fenêtre qui avait le focus avant, le jeu a-t-il VRAIMENT le focus maintenant)."""
+    Renvoie (fenêtre qui avait le focus avant, le jeu a-t-il VRAIMENT le focus maintenant).
+    NEVER_TAKE_FOCUS : ne fait rien et répond « pas de focus » (aucune saisie réelle ne part alors)."""
+    if globals().get("NEVER_TAKE_FOCUS", True):
+        return 0, False
     try:
         import win32gui
         hwnd = game_window()._hWnd
@@ -190,11 +193,12 @@ def press_combo(combo: str) -> None:
     parts = [p.strip().lower() for p in combo.split("+") if p.strip()]
     if not parts:
         raise SystemExit("RESET_KEY est vide dans config.py.")
-    if RESET_INPUT == "attach":
+    no_focus = globals().get("NEVER_TAKE_FOCUS", True)
+    if RESET_INPUT == "attach" or no_focus:               # NEVER_TAKE_FOCUS : Ctrl+R toujours sans focus (attach, sinon messages)
         if _combo_attached(parts):
             return
-        log("Mode « attach » indisponible : repli sur « real »")
-    if RESET_INPUT == "post":
+        log("Mode « attach » indisponible : repli sur " + ("« post » (sans focus)" if no_focus else "« real »"))
+    if RESET_INPUT == "post" or no_focus:
         from . import winio
         winio._VK.update({"ctrl": 0x11, "control": 0x11, "shift": 0x10, "alt": 0x12})     # noms absents de winio
         try:

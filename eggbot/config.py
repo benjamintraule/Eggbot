@@ -100,6 +100,9 @@ _O = _load_overrides()
 # Limites : la fenêtre du jeu ne doit pas être réduite dans la barre des tâches, et le jeu doit accepter les touches
 # envoyées par messages Windows. Si le perso ne bouge pas du tout, mets BACKGROUND_MODE = False (ancien comportement).
 BACKGROUND_MODE = True
+NEVER_TAKE_FOCUS = True              # le bot ne met JAMAIS le jeu au premier plan et ne bouge jamais ta souris : tout passe par messages
+                                     # Windows, tu peux travailler dans d'autres fenêtres. (Les « vrais clics » de secours et le Ctrl+R en saisie
+                                     # réelle sont désactivés.) False = ancien comportement, avec ces secours qui prennent le focus un instant.
 # Capture partagée : quand plusieurs surveillances veulent une image en même temps, UNE seule capture sert à toutes (plus rapide,
 # plus réactif). L'image est toujours prise après la demande. Mets False pour revenir à « chacun sa capture » (ancien comportement).
 SHARED_CAPTURE = True

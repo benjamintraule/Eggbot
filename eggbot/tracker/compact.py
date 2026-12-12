@@ -841,7 +841,8 @@ class _ShinyOverlay:
         if not getattr(compact, "preview", False):      # aperçu (page Profil : confettis, styles...) : sans musique
             sound.play()
         self._tick()
-        cv.after(7000 if getattr(compact, "preview", False) else 45000, self.close)
+        # « Shiny trouvé ! » reste (il faut l'attraper : Balls conseillées) ; « Shiny / phase capturé(e) ! » part tout seul après 5 s
+        cv.after(7000 if getattr(compact, "preview", False) else (45000 if seen else 5000), self.close)
 
     def _btn(self, cx, cy, w, text, accent, cmd):
         cv = self.cv

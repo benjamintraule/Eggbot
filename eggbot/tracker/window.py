@@ -18,8 +18,15 @@ from .ui_common import FONT, FONT_B, Button, Images, T
 _win = {"w": None}
 
 try:
-    from ..ui.draw import give_focus_back, keep_top, no_focus, take_focus
+    from ..ui.draw import FrontWatch, drop_top, give_focus_back, keep_top, no_focus, take_focus
 except Exception:                          # hors du bot (tests) : pas de gestion du focus Windows
+    class FrontWatch:
+        def front(self):
+            return True
+
+    def drop_top(_h):
+        return None
+
     def no_focus(_w):
         return None
 
@@ -358,12 +365,16 @@ class TrackerWindow:
         now = time.time()
         if now - self._top_t > 0.3:                          # au-dessus du jeu, mais PAS des autres programmes (explorateur...)
             self._top_t = now
-            front = game_in_front()
-            if front != getattr(self, "_is_top", True):
-                self._is_top = front
-                self.top.attributes("-topmost", front)
-            if front and self.hwnd:
-                keep_top(self.hwnd)
+            # SetWindowPos sans activation (jamais attributes("-topmost") : il pouvait voler le focus au jeu) ; « non » après 2 s
+            if not hasattr(self, "_fw"):
+                self._fw = FrontWatch()
+            front = self._fw.front()
+            if self.hwnd:
+                if front:
+                    keep_top(self.hwnd)
+                elif getattr(self, "_is_top", True):
+                    drop_top(self.hwnd)
+            self._is_top = front
 
     # ------------------------------------------------------------------ déplacement à la souris (en-tête)
     def draggable(self, *widgets):

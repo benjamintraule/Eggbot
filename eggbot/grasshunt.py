@@ -168,6 +168,8 @@ def _click_post(rx: float, ry: float) -> None:
 
 def _click_real(rx: float, ry: float) -> None:
     """Vrai clic de souris (le jeu passe au premier plan un instant ; la souris revient ensuite où elle était)."""
+    if globals().get("NEVER_TAKE_FOCUS", True):
+        raise RuntimeError("vrai clic désactivé (NEVER_TAKE_FOCUS : le bot ne prend jamais le focus)")
     import win32api
     import win32con
     _hwnd, sx, sy = _screen_pos(rx, ry)
@@ -206,9 +208,14 @@ def _flee_point(c):
 
 
 def _flee(c) -> bool:
-    """Clique sur FUITE ; essaie plusieurs méthodes et VÉRIFIE que le menu de combat a disparu."""
+    """Clique sur FUITE ; essaie plusieurs méthodes et VÉRIFIE que le menu de combat a disparu.
+    NEVER_TAKE_FOCUS : jamais de vrai clic (il mettait le jeu au premier plan et bougeait la souris) ; à la place, plus d'essais par
+    messages et plus de patience (un jeu en arrière-plan tourne souvent plus lentement : le clic peut tomber pendant une animation)."""
     rx, ry = _flee_point(c)
-    for _attempt in range(3):
+    no_focus = globals().get("NEVER_TAKE_FOCUS", True)
+    methods = [m for m in c["flee_methods"] if not (no_focus and m == "real")] or ["post"]
+    tries, wait = (5, 3.0) if no_focus else (3, 2.0)
+    for _attempt in range(tries):
         if c["flee_keys"]:
             for key, pause in c["flee_keys"]:
                 key_press(key)
@@ -224,7 +231,7 @@ def _flee(c) -> bool:
             except Exception as e:
                 log(f"Clic FUITE ({method}) impossible : {e!r}")
                 continue
-            if _menu_gone(c):
+            if _menu_gone(c, wait):
                 log(f"FUITE cliquée (méthode {method})")
                 return True
     return False

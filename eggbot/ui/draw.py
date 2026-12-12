@@ -51,6 +51,35 @@ def keep_top(hwnd) -> None:
         pass
 
 
+def drop_top(hwnd) -> None:
+    """Enlève le « toujours au-dessus » SANS activer la fenêtre (elle ne prend jamais le focus au jeu). À utiliser à la place de
+    attributes("-topmost", False/True) de Tk, qui sous Windows peut ACTIVER la fenêtre : le jeu perdait le focus, les touches
+    I, E, E n'arrivaient plus au jeu et la chasse au miel se déréglait (souvent juste après un reset)."""
+    try:
+        import ctypes
+        ctypes.windll.user32.SetWindowPos(hwnd, -2, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)   # HWND_NOTOPMOST, sans activer
+    except Exception:
+        pass
+
+
+class FrontWatch:
+    """Le jeu (ou le bot) est-il au premier plan ? Avec un délai avant de répondre « non » : pendant un reset (Ctrl+R) ou un
+    changement d'écran, le jeu quitte le premier plan une fraction de seconde ; il ne faut pas basculer pour ça."""
+
+    def __init__(self, need_s: float = 2.0):
+        self.need_s, self.since = need_s, None
+
+    def front(self) -> bool:
+        import time as _t
+        if game_in_front():
+            self.since = None
+            return True
+        now = _t.time()
+        if self.since is None:
+            self.since = now
+        return now - self.since < self.need_s
+
+
 def game_in_front() -> bool:
     """Vrai si la fenêtre au premier plan est le jeu (titre « Platinum Together ») ou une fenêtre d'EggBot (HUD, tracker...).
     Les fenêtres du bot ne sont « toujours au-dessus » que dans ce cas : sur l'explorateur de fichiers, le navigateur...,
