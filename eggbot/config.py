@@ -422,9 +422,19 @@ LEGEND_BACK_HOLD = 0.15              # durée (s) pendant laquelle « x » est M
 LEGEND_CLOSE_DELAY = 0.2                           # pause (s) entre deux Retour
 
 # ----- Chasse shiny légendaire (eggbot/shinyhunt.py) -----
-# Boucle : E, E (combat) -> recherche de l'étoile jaune à côté du nom adverse -> si shiny : arrêt ; sinon RESET_KEY, « y », pause, on recommence.
+# Boucle : E, E puis E en boucle (passe tous les dialogues) jusqu'au combat -> recherche de l'étoile jaune à côté du nom adverse
+# -> si shiny : arrêt ; sinon RESET_KEY, « y », pause, on recommence.
 # La touche de reset, l'attente après reset et la vitesse des pauses sont réglables dans l'onglet Reset du HUD.
 SHUNT_SEQUENCE = [(KEYS["a"], 1.0), (KEYS["a"], 0.3)]   # (touche, pause en secondes APRÈS l'appui) pour lancer le combat
+SHUNT_E_COUNT = 0                    # nombre d'appuis sur E pour lancer le combat (dialogues compris). 0 = automatique : E en boucle (SHUNT_MASH)
+SHUNT_E_GAP = 0.6                    # (s) pause entre deux E quand SHUNT_E_COUNT > 0
+SHUNT_AFTER_E_WAIT = 0.0             # (s) pause après le DERNIER E (cinématique de début de combat) avant de guetter le menu de combat
+SHUNT_MASH = True                    # SHUNT_E_COUNT = 0 : après SHUNT_SEQUENCE, E en boucle pour passer les dialogues jusqu'au combat
+                                     # (s'arrête dès que le menu de combat est vu : jamais de clic sur ATTAQUE). L'étoile n'est lue
+                                     # qu'une fois le menu de combat affiché (un shiny de l'équipe ne trompe pas la détection)
+SHUNT_MASH_KEY = KEYS["a"]           # touche appuyée en boucle
+SHUNT_MASH_EVERY = 0.45              # (s) intervalle entre deux appuis (l'écran est contrôlé entre chaque appui)
+SHUNT_MASH_TIMEOUT = 90.0            # (s) temps max pour arriver au combat en passant les dialogues ; sinon arrêt sans reset
 SHUNT_STAR_TEMPLATE = "legend_star.png"   # forme de l'étoile de combat (blanc sur noir), dans ./templates (fournie)
 SHUNT_STAR_REGION = (0.0, 0.03, 0.46, 0.32)   # GRANDE zone (gauche, haut, droite, bas) où chercher l'étoile : tout le haut gauche (nom + niveau)
 SHUNT_STAR_CONF = 0.72               # confiance minimale pour valider l'étoile (un combat sans étoile donne ~0.5, avec étoile ~0.9)

@@ -27,7 +27,7 @@ MODES = (
     Mode("express", "Breed express", "Contrôle sur place, Ctrl+R si raté", "egg", True, None, ("iv",) + _EGG_TABS + ("reset",)),
     Mode("shinyexp", "Breed shiny express", "Comme express, mais shiny seulement (pas d'IV)", "egg", True, None, ("shinyhud",) + _EGG_TABS + ("reset",)),
     # ---------- CHASSE
-    Mode("shinyhunt", "Chasse shiny légendaire", "E, E puis étoile en combat ; sinon Ctrl+R", "hunt", False, None, ("shunt", "reset")),
+    Mode("shinyhunt", "Chasse shiny légendaire", "E jusqu'au combat puis étoile ; sinon Ctrl+R", "hunt", False, None, ("shuntstart", "shunt", "reset")),
     Mode("honey", "Chasse herbes miel", "I, E, E puis étoile en combat ; sinon FUITE et on recommence", "hunt", False, None, ("honey", "honeyflee", "reset", "shunt")),
     # ---------- TEST / OUTILS : modes avec réglages
     Mode("iv", "Check IV", "Lit les IV et le sexe de tes Pokémon éclos", "tools", False, None, ("iv",)),

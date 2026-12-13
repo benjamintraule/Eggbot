@@ -144,6 +144,14 @@ SUBTABS = {
         _f("SHUNT_POLL", "Intervalle de contrôle", 0.05, 0.50, 0.05),
         _i("SHUNT_MAX_RESETS", "Rencontres maximum", 100, 99999, 100, "arrêt de sécurité"),
     )),
+    "shuntstart": ("Lancement du combat", (
+        _i("SHUNT_E_COUNT", "Nombre de E avant le combat", 0, 60, 1, "0 = automatique (E en boucle jusqu'au menu)"),
+        _f("SHUNT_E_GAP", "Pause entre les E", 0.1, 3.0, 0.05, "si nombre de E > 0"),
+        _f("SHUNT_AFTER_E_WAIT", "Pause après le dernier E", 0.0, 30.0, 0.5, "cinématique de début de combat"),
+        _b("SHUNT_MASH", "E en boucle (mode automatique)"),
+        _f("SHUNT_MASH_EVERY", "Intervalle entre les E", 0.15, 2.0, 0.05, "mode automatique"),
+        _f("SHUNT_MASH_TIMEOUT", "Attente max des dialogues", 15.0, 300.0, 5.0, "sinon : arrêt sans reset"),
+    )),
     "honey": ("Miel", (
         _f("HONEY_PAUSE_I", "Pause après I", 0.10, 2.00, 0.05, "ouverture de l'inventaire"),
         _f("HONEY_PAUSE_E1", "Pause après le 1er E", 0.10, 2.00, 0.05, "choix du miel"),
