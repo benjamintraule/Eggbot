@@ -433,7 +433,7 @@ SHUNT_MASH = True                    # SHUNT_E_COUNT = 0 : après SHUNT_SEQUENCE
                                      # (s'arrête dès que le menu de combat est vu : jamais de clic sur ATTAQUE). L'étoile n'est lue
                                      # qu'une fois le menu de combat affiché (un shiny de l'équipe ne trompe pas la détection)
 SHUNT_MASH_KEY = KEYS["a"]           # touche appuyée en boucle
-SHUNT_MASH_EVERY = 0.45              # (s) intervalle entre deux appuis (l'écran est contrôlé entre chaque appui)
+SHUNT_MASH_EVERY = 0.35              # (s) intervalle entre deux appuis (l'écran est contrôlé entre chaque appui)
 SHUNT_MASH_TIMEOUT = 90.0            # (s) temps max pour arriver au combat en passant les dialogues ; sinon arrêt sans reset
 SHUNT_STAR_TEMPLATE = "legend_star.png"   # forme de l'étoile de combat (blanc sur noir), dans ./templates (fournie)
 SHUNT_STAR_REGION = (0.0, 0.03, 0.46, 0.32)   # GRANDE zone (gauche, haut, droite, bas) où chercher l'étoile : tout le haut gauche (nom + niveau)
@@ -442,6 +442,12 @@ SHUNT_MENU_REGION = (0.45, 0.77, 0.88, 0.83)  # zone du gros bouton rouge ATTAQU
 SHUNT_MENU_MIN = 0.35                # part minimale de rouge dans cette zone (réel : ~0.8)
 SHUNT_BATTLE_TIMEOUT = 15.0          # (s) temps max pour voir le menu de combat après E, E ; sinon le bot s'arrête (jamais de reset dans le doute)
 SHUNT_POLL = 0.15                    # (s) intervalle entre deux contrôles de l'écran
+SHUNT_FAST = True                    # détection rapide (comme la Chasse herbes miel) : contrôle toutes les GRASS_POLL s, étoile à sa couleur exacte
+                                     # avec arrêt dès que la zone du nom ne bouge plus, et reprise dès que la carte revient après le reset.
+                                     # False = ancien fonctionnement (SHUNT_POLL, pauses fixes, « Attente après le reset » en entier)
+SHUNT_STAR_MAX_S = 0.60              # (s) recherche MAXIMALE de l'étoile après l'apparition du menu (si la zone du nom bouge encore)
+SHUNT_RESET_SETTLE = 0.3             # (s) la carte doit être revenue et visible depuis ce temps après le reset avant de relancer les E
+SHUNT_RESET_MAX = 20.0               # (s) temps max d'attente de la carte après le reset (ensuite on continue quand même)
 SHUNT_MAX_RESETS = 20000             # garde-fou : arrêt après ce nombre de rencontres
 
 # ----- Combat des chasses : étoile shiny et fuite (eggbot/grasshunt.py, utilisé par la Chasse herbes miel) -----

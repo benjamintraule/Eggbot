@@ -141,7 +141,8 @@ SUBTABS = {
         _f("SHUNT_STAR_CONF", "Confiance : étoile", 0.5, 0.95, 0.01, "sans étoile ≈ 0.5, avec ≈ 0.9"),
         _f("SHUNT_MENU_MIN", "Part de rouge du menu", 0.10, 0.80, 0.05, "détecte la fin de l'intro"),
         _f("SHUNT_BATTLE_TIMEOUT", "Attente max du combat", 5.0, 60.0, 1.0, "sinon : arrêt sans reset"),
-        _f("SHUNT_POLL", "Intervalle de contrôle", 0.05, 0.50, 0.05),
+        _f("SHUNT_POLL", "Intervalle de contrôle", 0.05, 0.50, 0.05, "si détection rapide coupée"),
+        _b("SHUNT_FAST", "Détection rapide (comme herbes miel)"),
         _i("SHUNT_MAX_RESETS", "Rencontres maximum", 100, 99999, 100, "arrêt de sécurité"),
     )),
     "shuntstart": ("Lancement du combat", (

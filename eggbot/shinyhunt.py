@@ -20,7 +20,7 @@ from .logger import log, notify
 from .ui import print, ui_set      # noqa: A004
 from .vision import save_debug
 from .winio import check_stop
-from . import layout, ivcheck, legend, legend_cfg as cfg, testreport
+from . import layout, ivcheck, legend, legend_cfg as cfg, testreport, grasshunt
 
 
 def _yellow(rgb) -> np.ndarray:
@@ -97,24 +97,79 @@ def _battle_anchor(rgb) -> str:
     return _ANCHOR["a"]
 
 
+def _fast_on() -> bool:
+    return bool(globals().get("SHUNT_FAST", True))
+
+
+def _menu_now(rgb) -> bool:
+    """Menu de combat affiché ? (même détection que la Chasse herbes miel : ancre apprise, gros bouton rouge)."""
+    if _fast_on():
+        return grasshunt.battle_menu(rgb)
+    return menu_ratio(rgb) >= SHUNT_MENU_MIN
+
+
+def _find_star_fast() -> tuple:
+    """Recherche de l'étoile une fois le menu de combat affiché, comme la Chasse herbes miel : étoile repérée à sa couleur EXACTE
+    (grasshunt.battle_stars) à chaque capture, et arrêt dès que la zone du nom adverse ne bouge plus (tout est affiché).
+    Filet de sécurité : la forme de l'étoile (ancienne détection) est aussi vérifiée sur la première et la dernière capture.
+    Renvoie (shiny, meilleur_score)."""
+    from . import honeyhunt as hh
+    c = grasshunt._cfg()
+    stable_s = globals().get("SHUNT_STAR_STABLE_S", 0.15)
+    min_s = globals().get("SHUNT_STAR_MIN_S", 0.15)
+    max_s = globals().get("SHUNT_STAR_MAX_S", 0.60)
+    t0, k, prev, still, best, tpl_hits = time.perf_counter(), 0, None, None, 0.0, 0
+    while True:
+        check_stop()
+        rgb = grasshunt._grab()
+        k += 1
+        if grasshunt.battle_stars(rgb, c):
+            return True, 1.0
+        if k == 1:
+            sc = star_score(rgb)
+            best = max(best, sc)
+            tpl_hits += sc >= SHUNT_STAR_CONF
+        now = time.perf_counter()
+        zone = hh._star_zone(rgb, c)
+        if prev is not None and prev.shape == zone.shape and float(np.abs(zone - prev).mean()) <= hh.HONEY_STAR_STABLE_DIFF:
+            still = still or now
+        else:
+            still = None
+        prev = zone
+        done = (k >= 3 and now - t0 >= min_s and still is not None and now - still >= stable_s) or now - t0 >= max_s
+        if done:
+            sc = star_score(rgb)
+            best = max(best, sc)
+            tpl_hits += sc >= SHUNT_STAR_CONF
+            return tpl_hits >= 2, best
+        grasshunt._wait(0.04)
+
+
 def _watch_battle(mash: bool = False, scale: float = 1.0) -> tuple:
     """Surveille le combat. Renvoie (shiny, meilleur_score, menu_vu).
-    L'étoile n'est cherchée QUE quand le menu de combat (gros bouton rouge ATTAQUE) est affiché et stable : avant, pendant les
-    dialogues, un shiny de l'équipe ou un sprite jaune pourrait tromper la détection. Il faut 2 détections sur 3 pour « shiny ».
+    L'étoile n'est cherchée QUE quand le menu de combat (gros bouton rouge ATTAQUE) est affiché : avant, pendant les dialogues,
+    un shiny de l'équipe ou un sprite jaune pourrait tromper la détection.
     mash : tant que le menu de combat n'est pas vu, appuie sur SHUNT_MASH_KEY toutes les SHUNT_MASH_EVERY s (dialogues) ;
-    l'écran est contrôlé JUSTE avant chaque appui : menu affiché = plus aucun appui."""
+    l'écran est contrôlé JUSTE avant chaque appui : menu affiché = plus aucun appui.
+    SHUNT_FAST (par défaut) : contrôle toutes les GRASS_POLL s, menu confirmé sur 2 captures, étoile cherchée comme aux herbes miel."""
     g = globals()
+    fast = _fast_on()
+    poll = g.get("GRASS_POLL", 0.05) if fast else SHUNT_POLL
+    need = 2 if fast else 3
     timeout = max(SHUNT_BATTLE_TIMEOUT, g.get("SHUNT_MASH_TIMEOUT", 90.0)) if mash else SHUNT_BATTLE_TIMEOUT
-    every = max(0.1, g.get("SHUNT_MASH_EVERY", 0.45) * scale)
+    every = max(0.1, g.get("SHUNT_MASH_EVERY", 0.35) * scale)
     key = g.get("SHUNT_MASH_KEY", KEYS["a"])
     end = time.perf_counter() + timeout
     ready, presses, next_press = 0, 0, time.perf_counter()
     while time.perf_counter() < end:
         check_stop()
         rgb = ivcheck._grab()
-        if menu_ratio(rgb) >= SHUNT_MENU_MIN:
+        if _menu_now(rgb):
             ready += 1
-            if ready >= 3:                                       # menu stable : on lit l'étoile maintenant
+            if ready >= need:                                    # menu stable : on lit l'étoile maintenant
+                if fast:
+                    shiny, best = _find_star_fast()
+                    return shiny, best, True
                 legend._wait(0.3)
                 hits, best = 0, 0.0
                 for _i in range(3):
@@ -126,12 +181,12 @@ def _watch_battle(mash: bool = False, scale: float = 1.0) -> tuple:
         else:
             ready = 0
             if mash and time.perf_counter() >= next_press:
-                if menu_ratio(ivcheck._grab()) < SHUNT_MENU_MIN:   # dernier contrôle juste avant l'appui
+                if not _menu_now(ivcheck._grab()):               # dernier contrôle juste avant l'appui
                     legend.key_press(key)
                     presses += 1
                     next_press = time.perf_counter() + every
                     continue
-        legend._wait(SHUNT_POLL)
+        legend._wait(poll)
     if mash:
         log(f"Combat non atteint après {presses} appuis sur {key} ({timeout:.0f} s)")
     return False, 0.0, False
@@ -140,7 +195,7 @@ def _watch_battle(mash: bool = False, scale: float = 1.0) -> tuple:
 def _start_battle(attempt: int, scale: float) -> tuple:
     """Lance le combat puis le surveille. Deux façons (réglables dans le HUD) :
     - SHUNT_E_COUNT > 0 : exactement N appuis sur E (SHUNT_E_GAP s entre deux), puis SHUNT_AFTER_E_WAIT s de pause (cinématique) ;
-    - SHUNT_E_COUNT = 0 : SHUNT_SEQUENCE puis E en boucle jusqu'au menu de combat (SHUNT_MASH)."""
+    - SHUNT_E_COUNT = 0 : E en boucle jusqu'au menu de combat (SHUNT_MASH) ; sans SHUNT_MASH : SHUNT_SEQUENCE puis attente."""
     g = globals()
     n = int(g.get("SHUNT_E_COUNT", 0) or 0)
     key = g.get("SHUNT_MASH_KEY", KEYS["a"])
@@ -155,11 +210,44 @@ def _start_battle(attempt: int, scale: float) -> tuple:
             legend._wait(wait)
         ui_set(action=f"Rencontre {attempt} : attente du menu de combat...")
         return _watch_battle(False, scale)
-    for k, pause in SHUNT_SEQUENCE:
-        legend._tap(k, pause * scale)
     mash = bool(g.get("SHUNT_MASH", True))
+    if not mash:                                                 # E en boucle : inutile, les E partent tout de suite
+        for k, pause in SHUNT_SEQUENCE:
+            legend._tap(k, pause * scale)
     ui_set(action=f"Rencontre {attempt} : " + ("E en boucle jusqu'au menu de combat..." if mash else "attente du menu de combat..."))
     return _watch_battle(mash, scale)
+
+
+def _reset(st) -> None:
+    """Ctrl+R, « y », puis attente du retour sur la carte.
+    SHUNT_FAST : on repart dès que la carte (équipe en haut à gauche) est revenue et immobile, au lieu d'attendre « Attente après le
+    reset » en entier. Pour ne pas confondre avec la carte d'AVANT le rechargement, il faut d'abord avoir vu l'écran changer
+    (fondu / écran noir) ; si on ne voit jamais la carte, on attend simplement « Attente après le reset » (comme avant)."""
+    legend.press_combo(RESET_KEY)
+    legend._wait(RESET_CONFIRM_DELAY * st["scale"])
+    if not _fast_on():
+        legend._tap(RESET_CONFIRM_KEY, st["reset_wait"])
+        return
+    legend._tap(RESET_CONFIRM_KEY, 0.0)
+    settle = globals().get("SHUNT_RESET_SETTLE", 0.3) * st["scale"]
+    t0 = time.perf_counter()
+    end = t0 + max(st["reset_wait"], globals().get("SHUNT_RESET_MAX", 20.0))
+    left_map, since, seen = False, None, False
+    while time.perf_counter() < end:
+        check_stop()
+        on_map = grasshunt.overworld(grasshunt._grab())
+        now = time.perf_counter()
+        seen |= on_map
+        if not seen and now - t0 >= st["reset_wait"]:
+            return                                               # équipe jamais visible sur cette carte : attente classique, déjà faite
+        if not on_map:
+            left_map, since = True, None
+        elif left_map or now - t0 >= st["reset_wait"]:
+            since = since or now
+            if now - since >= settle:
+                return
+        legend._wait(0.08)
+    log("Reset : carte non revue (je continue quand même)")
 
 
 def run() -> None:
@@ -170,10 +258,12 @@ def run() -> None:
     print(f"Démarrage dans {LEGEND_START_DELAY:.0f} secondes... place-toi devant le légendaire, jeu visible.")
     log(f"Chasse shiny légendaire : reset={RESET_KEY}, étoile >= {SHUNT_STAR_CONF}")
     legend._wait(LEGEND_START_DELAY)
+    times = []
     for attempt in range(1, SHUNT_MAX_RESETS + 1):
         check_stop()
         st = cfg.snapshot()                                      # vitesse des pauses / attente après reset : réglables dans le menu
         print(f"--- Rencontre {attempt} ---")
+        t_enc = time.perf_counter()
         ui_set(value=attempt, action=f"Rencontre {attempt} : E...", footer=f"Rencontre {attempt}")
         shiny, score, ready = _start_battle(attempt, st["scale"])
         print(f"  Étoile : {'OUI' if shiny else 'non'} (confiance max {score:.2f}, seuil {SHUNT_STAR_CONF:.2f})")
@@ -192,9 +282,12 @@ def run() -> None:
             notify("alert")
             raise SystemExit("Combat non détecté (menu ATTAQUE jamais vu) : je ne reset pas dans le doute (voir ./debug/).")
         ui_set(action="Pas shiny : reset...")
-        legend.press_combo(RESET_KEY)
-        legend._wait(RESET_CONFIRM_DELAY * st["scale"])
-        legend._tap(RESET_CONFIRM_KEY, st["reset_wait"])
+        _reset(st)
+        dt = time.perf_counter() - t_enc
+        times.append(dt)
+        avg = sum(times[-50:]) / len(times[-50:])
+        print(f"  Rencontre + reset : {dt:.1f} s (moyenne {avg:.1f} s)")
+        log(f"Rencontre {attempt} : {dt:.2f} s (moyenne {avg:.2f} s)")
     ui_set(state="done", title="Limite de rencontres atteinte")
     print(f"{SHUNT_MAX_RESETS} rencontres sans shiny : j'arrête.")
     notify("done")
